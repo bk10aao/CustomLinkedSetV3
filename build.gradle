@@ -1,0 +1,60 @@
+plugins {
+    id 'java'
+    id 'jacoco'
+    id 'me.champeau.jmh' version '0.7.2'
+}
+
+group = 'customLinkedSetV3'
+version = '1.0-SNAPSHOT'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    testImplementation platform('org.junit:junit-bom:5.10.0')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    jmh 'org.openjdk.jmh:jmh-core:1.37'
+    jmhAnnotationProcessor 'org.openjdk.jmh:jmh-generator-annprocess:1.37'
+}
+
+test {
+    useJUnitPlatform()
+    finalizedBy jacocoTestReport // Generates the report automatically after tests run
+}
+
+jacoco {
+    toolVersion = '0.8.16'
+}
+
+jacocoTestReport {
+    dependsOn test
+    reports {
+        xml.required = true
+        csv.required = false
+        html.required = true
+    }
+}
+
+jacocoTestCoverageVerification {
+    violationRules {
+        rule {
+            limit {
+                minimum = 0.80
+            }
+        }
+    }
+}
+
+jmh {
+    includes = ['CustomLinkedSetV3Benchmark']
+
+    fork = 3
+    warmupIterations = 5
+    iterations = 10
+    timeOnIteration = '1s'
+    warmup = '1s'
+
+    resultFormat = 'CSV'
+    resultsFile = file('custom-linked-set-v3-results.csv')
+}
