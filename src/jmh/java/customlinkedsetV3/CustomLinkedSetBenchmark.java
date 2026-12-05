@@ -44,6 +44,9 @@ public class CustomLinkedSetBenchmark {
 
     private static final int LOOKUP_BLOCK = 1000;
     private static final int BUCKET_COLLISION_KEYS = 256;
+    private static final int TREE_BUCKET_KEYS = 32;
+    private static final int UNTREEIFY_START_KEYS = 12;
+    private static final int UNTREEIFY_REMOVE_COUNT = 7; // 12 -> 5 (<= UNTREEIFY_THRESHOLD of 6)
 
     @Param({"10000", "20000", "30000", "40000", "50000", "60000", "70000", "80000", "90000", "100000"})
     public int size;
@@ -65,6 +68,12 @@ public class CustomLinkedSetBenchmark {
     private Set<Integer> retainJdkHashSet;            // java.util.HashSet
     private Set<Integer> retainOwnSet;                // CustomLinkedSet
     private Set<Integer> retainTreeSet;               // TreeSet
+
+    private CustomLinkedSet<Collider> treeCollisionSet;
+    private Collider[] treeColliders;
+    private CustomLinkedSet<ComparableCollider> comparableTreeSet;
+    private ComparableCollider[] comparableColliders;
+    private List<Collider> untreeifyInitialKeys;
 
     // ---- fixtures restored after every operation ----------------------------------------------------------------
     private CustomLinkedSet<Integer> mutableSet;
@@ -94,6 +103,30 @@ public class CustomLinkedSetBenchmark {
         }
     }
 
+    /** Comparable elements sharing one hash code for treeified bin comparison. */
+    public static final class ComparableCollider implements Comparable<ComparableCollider> {
+        final int id;
+
+        ComparableCollider(int id) {
+            this.id = id;
+        }
+
+        @Override
+        public int hashCode() {
+            return 7;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof ComparableCollider c && c.id == id;
+        }
+
+        @Override
+        public int compareTo(ComparableCollider other) {
+            return Integer.compare(this.id, other.id);
+        }
+    }
+
     /** Fresh copy per invocation for destructive operations (clone time is NOT measured). */
     @State(Scope.Thread)
     public static class Fresh {
@@ -114,6 +147,30 @@ public class CustomLinkedSetBenchmark {
         @Setup(Level.Invocation)
         public void fresh() {
             work = copyOf(base);
+        }
+    }
+
+    /** Fresh treeified collision set per invocation for untreeification benchmarks. */
+    @State(Scope.Thread)
+    public static class FreshTreeBin {
+        CustomLinkedSet<Collider> work;
+        Collider[] keysToRemove;
+
+        @Setup(Level.Trial)
+        public void setupKeys() {
+            keysToRemove = new Collider[UNTREEIFY_REMOVE_COUNT];
+        }
+
+        @Setup(Level.Invocation)
+        public void fresh() {
+            work = new CustomLinkedSet<>(64);
+            for (int i = 0; i < UNTREEIFY_START_KEYS; i++) {
+                Collider key = new Collider(i);
+                work.add(key);
+                if (i < UNTREEIFY_REMOVE_COUNT) {
+                    keysToRemove[i] = key;
+                }
+            }
         }
     }
 
@@ -167,7 +224,30 @@ public class CustomLinkedSetBenchmark {
             collisionBucketSet.add(colliders[i]);
         }
 
-        if (!baseSet.equals(equalSet) || !nullSet.contains(null) || collisionBucketSet.size() != BUCKET_COLLISION_KEYS) {
+        treeCollisionSet = new CustomLinkedSet<>(64);
+        treeColliders = new Collider[TREE_BUCKET_KEYS];
+        for (int i = 0; i < TREE_BUCKET_KEYS; i++) {
+            treeColliders[i] = new Collider(i);
+            treeCollisionSet.add(treeColliders[i]);
+        }
+
+        comparableTreeSet = new CustomLinkedSet<>(64);
+        comparableColliders = new ComparableCollider[TREE_BUCKET_KEYS];
+        for (int i = 0; i < TREE_BUCKET_KEYS; i++) {
+            comparableColliders[i] = new ComparableCollider(i);
+            comparableTreeSet.add(comparableColliders[i]);
+        }
+
+        untreeifyInitialKeys = new ArrayList<>(UNTREEIFY_START_KEYS);
+        for (int i = 0; i < UNTREEIFY_START_KEYS; i++) {
+            untreeifyInitialKeys.add(new Collider(i));
+        }
+
+        if (!baseSet.equals(equalSet)
+                || !nullSet.contains(null)
+                || collisionBucketSet.size() != BUCKET_COLLISION_KEYS
+                || treeCollisionSet.size() != TREE_BUCKET_KEYS
+                || comparableTreeSet.size() != TREE_BUCKET_KEYS) {
             throw new IllegalStateException("fixture setup failed");
         }
     }
@@ -234,6 +314,15 @@ public class CustomLinkedSetBenchmark {
         return copyOf(baseSet);
     }
 
+    @Benchmark
+    public int benchmarkTreeifyBinOnAdd() {
+        CustomLinkedSet<Collider> set = new CustomLinkedSet<>(64);
+        for (int i = 0; i < TREE_BUCKET_KEYS; i++) {
+            set.add(new Collider(i));
+        }
+        return set.size();
+    }
+
     // =========================================================================================================
     // Lookup
     // =========================================================================================================
@@ -273,6 +362,30 @@ public class CustomLinkedSetBenchmark {
         int hits = 0;
         for (Collider c : colliders) {
             if (collisionBucketSet.contains(c)) {
+                hits++;
+            }
+        }
+        return hits;
+    }
+
+    @Benchmark
+    @OperationsPerInvocation(TREE_BUCKET_KEYS)
+    public int benchmarkContainsTreeBucketNonComparable() {
+        int hits = 0;
+        for (Collider c : treeColliders) {
+            if (treeCollisionSet.contains(c)) {
+                hits++;
+            }
+        }
+        return hits;
+    }
+
+    @Benchmark
+    @OperationsPerInvocation(TREE_BUCKET_KEYS)
+    public int benchmarkContainsTreeBucketComparable() {
+        int hits = 0;
+        for (ComparableCollider c : comparableColliders) {
+            if (comparableTreeSet.contains(c)) {
                 hits++;
             }
         }
@@ -368,6 +481,15 @@ public class CustomLinkedSetBenchmark {
     }
 
     @Benchmark
+    public boolean benchmarkRemoveAndReaddFresh(Fresh f) {
+        Integer key = hitKeys[removeCursor];
+        removeCursor = (removeCursor + 1 == LOOKUP_BLOCK) ? 0 : removeCursor + 1;
+        boolean removed = f.work.remove(key);
+        f.work.add(key);
+        return removed;
+    }
+
+    @Benchmark
     public boolean benchmarkRemoveAndReaddNull() {
         boolean removed = nullSet.remove(null);
         nullSet.add(null);
@@ -385,6 +507,14 @@ public class CustomLinkedSetBenchmark {
             collisionBucketSet.add(c);
         }
         return removed;
+    }
+
+    @Benchmark
+    public int benchmarkUntreeifyOnRemove(FreshTreeBin f) {
+        for (int i = 0; i < UNTREEIFY_REMOVE_COUNT; i++) {
+            f.work.remove(f.keysToRemove[i]);
+        }
+        return f.work.size();
     }
 
     // =========================================================================================================
