@@ -16,18 +16,22 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * A specialized hash table and doubly-linked list-based implementation of the {@link Set}
- * interface with predictable insertion-order iteration.
+ * interface with predictable insertion-order iteration and Red-Black tree bin fallback
+ * for heavy hash collisions.
  *
- * <p>This implementation manages its own power-of-two bucket array with separate chaining
- * alongside an internal doubly-linked list ({@code head} to {@code tail}) that preserves
- * insertion history. Re-inserting an element already present in the set leaves its existing
- * iteration position unchanged.
+ * <p>This implementation manages a power-of-two bucket array alongside an internal
+ * doubly-linked list ({@code head} to {@code tail}) that preserves insertion history.
+ * Buckets start as singly-linked separate chains and convert to Red-Black trees when
+ * bucket size and table capacity cross their respective thresholds, untreeifying back to
+ * plain nodes when deletions reduce a bin below the untreeify threshold. Re-inserting an
+ * element already present in the set leaves its existing iteration position unchanged.
  *
  * <p>This class permits {@code null} elements. Basic single-element operations ({@code add},
- * {@code remove}, and {@code contains}) provide constant-time performance on average, assuming
- * the hash function disperses elements uniformly across the backing buckets. Bucket array
- * allocation is deferred until first insertion, and upfront pre-allocation in bulk operations is
- * bounded to prevent excessive allocation from inflated collection sizes.
+ * {@code remove}, and {@code contains}) provide constant-time performance on average, and
+ * \(O(\log n)\) worst-case lookup/insertion/removal within treeified buckets when elements
+ * share colliding hashes. Bucket array allocation is deferred until first insertion, and
+ * upfront pre-allocation in bulk operations is bounded to prevent excessive allocation from
+ * inflated collection sizes.
  *
  * <p>This class implements optional {@link Set} capabilities, including object cloning via
  * a shallow copy pattern, and exposes fail-fast iterators that throw
@@ -49,6 +53,8 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
     private static final int MAXIMUM_CAPACITY = 1 << 30;
     private static final int MAXIMUM_PREALLOCATE_CAPACITY = 1 << 20;
     private static final int SET_CONVERSION_THRESHOLD = 16;
+    private static final int TREEIFY_THRESHOLD = 8;
+    private static final int MIN_TREEIFY_CAPACITY = 64;
     private static final float DEFAULT_LOAD_FACTOR = 0.75f;
 
     private transient final int INITIAL_TABLE_CAPACITY;
@@ -60,6 +66,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
     private transient int modCount;
     private transient int size;
     private transient int threshold;
+
     private final float loadFactor;
 
     /**
@@ -127,16 +134,11 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         else if (size >= threshold)
             resize(table.length << 1);
         int h = hash(e);
-        int index = (table.length - 1) & h;
-        for (Node<E> node = table[index]; node != null; node = node.next)
-            if (node.hash == h && (Objects.equals(e, node.element)))
-                return false;
-        Node<E> newNode = new Node<>(h, e, table[index]);
-        table[index] = newNode;
-        linkTail(newNode);
-        size++;
-        modCount++;
-        return true;
+        Node<E>[] tab = table;
+        int index = (tab.length - 1) & h;
+        Node<E> first = tab[index];
+        return first instanceof TreeNode<E> treeFirst ? addTreeNode(e, treeFirst, tab, h, index) :
+                                                        addNode(e, first, h, index);
     }
 
     /**
@@ -202,8 +204,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
      * @return {@code true} if this set contains the specified element
      */
     public boolean contains(final Object o) {
-        Node<E> node = findNode(o);
-        return node != null;
+        return findNode(o) != null;
     }
 
     /**
@@ -237,14 +238,8 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
     @Override
     public int hashCode() {
         int sum = 0;
-        Node<E>[] tab = table;
-        if (tab != null)
-            for (Node<E> node : tab)
-                while (node != null) {
-                    if (node.element != null)
-                        sum += node.element.hashCode();
-                    node = node.next;
-                }
+        for (Node<E> node = head; node != null; node = node.after)
+            sum += Objects.hashCode(node.element);
         return sum;
     }
 
@@ -310,35 +305,24 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
     }
 
     /**
-     * Removes the specified element from this set if present, unlinking it from both the bucket
-     * chain and the insertion-order doubly-linked list.
+     * Removes the specified element from this set if present, updating the bucket bin
+     * (including tree balancing or untreeification when applicable) and unlinking the
+     * corresponding entry from the insertion-order doubly-linked list.
      *
      * @param o element to be removed from this set (may be {@code null})
      * @return {@code true} if an element was removed as a result of this call
      */
     public boolean remove(final Object o) {
         Node<E>[] tab = table;
-        if(tab == null || tab.length == 0)
+        if (tab == null || tab.length == 0)
             return false;
         int h = hash(o);
         int index = (tab.length - 1) & h;
-        Node<E> previous = null;
-        Node<E> current = tab[index];
-        while(current != null) {
-            if(current.hash == h && (Objects.equals(o, current.element))) {
-                if(previous == null)
-                    tab[index] = current.next;
-                else
-                    previous.next = current.next;
-                unlink(current);
-                size--;
-                modCount++;
-                return true;
-            }
-            previous = current;
-            current = current.next;
-        }
-        return false;
+        Node<E> first = tab[index];
+        if (first == null)
+            return false;
+        return first instanceof TreeNode<E> treeFirst ? removeTreeNode(o, treeFirst, h, tab) :
+                                                        removeNode(o, first, h, tab, index);
     }
 
     /**
@@ -356,21 +340,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
             clear();
             return true;
         }
-        boolean modified = false;
-        if (c instanceof Set<?> && c.size() < size()) {
-            for (Object o : c)
-                if (remove(o))
-                    modified = true;
-            return modified;
-        }
-        Collection<?> lookup = (!(c instanceof Set<?>) && c.size() > SET_CONVERSION_THRESHOLD) ? new HashSet<>(c) : c;
-        Iterator<E> it = iterator();
-        while (it.hasNext())
-            if (lookup.contains(it.next())) {
-                it.remove();
-                modified = true;
-            }
-        return modified;
+        return (c instanceof Set<?> && c.size() < size()) ? removeAllSet(c) : convertAndRemoveAll(c);
     }
 
     /**
@@ -388,15 +358,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
             clear();
             return true;
         }
-        Collection<?> lookup = (!(c instanceof Set<?>) && c.size() > SET_CONVERSION_THRESHOLD) ? new HashSet<>(c) : c;
-        boolean modified = false;
-        Iterator<E> it = iterator();
-        while (it.hasNext())
-            if (!lookup.contains(it.next())) {
-                it.remove();
-                modified = true;
-            }
-        return modified;
+        return (c instanceof Set<?> && c.size() < size()) ? retainAllSet(c) : convertAndRetainAll(c);
     }
 
     /**
@@ -471,10 +433,63 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         return sb.append(']').toString();
     }
 
+    private boolean addNode(final E e, Node<E> first, final int h, final int index) {
+        int binCount = 0;
+        for (Node<E> node = first; node != null; node = node.next) {
+            if (node.hash == h && (Objects.equals(e, node.element)))
+                return false;
+            binCount++;
+        }
+        Node<E> newNode = new Node<>(h, e, first);
+        table[index] = newNode;
+        linkTail(newNode);
+        size++;
+        modCount++;
+        if (binCount >= TREEIFY_THRESHOLD - 1)
+            treeifyBin(index);
+        return true;
+    }
+
+    private boolean addTreeNode(final E e, final TreeNode<E> treeFirst, final Node<E>[] tab, final int h, final int index) {
+        TreeNode<E> existing = treeFirst.putTreeVal(tab, h, e);
+        if(existing != null)
+            return false;
+        TreeNode<E> root = (tab[index] instanceof TreeNode<?> currentRoot) ? (TreeNode<E>) currentRoot : treeFirst;
+        TreeNode<E> inserted = (TreeNode<E>) root.getTreeNode(h, e);
+        linkTail(inserted);
+        size++;
+        modCount++;
+        return true;
+    }
+
     private static <E> int capacityFor(final Collection<? extends E> c) {
         requireNonNull(c);
         return Math.max(DEFAULT_INITIAL_CAPACITY, tableSizeFor((int) Math.min(Math.max((long) Math.ceil(c.size() /
                                                                 (double) DEFAULT_LOAD_FACTOR), 1L), MAXIMUM_CAPACITY)));
+    }
+
+    private boolean convertAndRemoveAll(final Collection<?> c) {
+        Collection<?> lookup = (!(c instanceof Set<?>) && c.size() > SET_CONVERSION_THRESHOLD) ? new HashSet<>(c) : c;
+        Iterator<E> it = iterator();
+        boolean modified = false;
+        while (it.hasNext())
+            if (lookup.contains(it.next())) {
+                it.remove();
+                modified = true;
+            }
+        return modified;
+    }
+
+    private boolean convertAndRetainAll(final Collection<?> c) {
+        Collection<?> lookup = (!(c instanceof Set<?>) && c.size() > SET_CONVERSION_THRESHOLD) ? new HashSet<>(c) : c;
+        Iterator<E> it = iterator();
+        boolean modified = false;
+        while (it.hasNext())
+            if (!lookup.contains(it.next())) {
+                it.remove();
+                modified = true;
+            }
+        return modified;
     }
 
     private void ensureCapacity(final int additional) {
@@ -496,7 +511,12 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
             return null;
         int h = hash(o);
         int index = (tab.length - 1) & h;
-        for (Node<E> node = tab[index]; node != null; node = node.next)
+        Node<E> first = tab[index];
+        if(first == null)
+            return null;
+        if (first instanceof TreeNode<E> treeFirst)
+            return (Node<E>) treeFirst.getTreeNode(h, o);
+        for (Node<E> node = first; node != null; node = node.next)
             if (node.hash == h && Objects.equals(o, node.element))
                 return node;
         return null;
@@ -517,6 +537,45 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         tail = node;
     }
 
+    private boolean removeNode(final Object o, final Node<E> first, final int h, final Node<E>[] tab, final int index) {
+        Node<E> previous = null;
+        Node<E> current = first;
+        while (current != null) {
+            if (current.hash == h && Objects.equals(o, current.element)) {
+                if (previous == null)
+                    tab[index] = current.next;
+                else
+                    previous.next = current.next;
+                unlink(current);
+                size--;
+                modCount++;
+                return true;
+            }
+            previous = current;
+            current = current.next;
+        }
+        return false;
+    }
+
+    private boolean removeAllSet(final Collection<?> c) {
+        boolean modified = false;
+        for (Object o : c)
+            if (remove(o))
+                modified = true;
+        return modified;
+    }
+
+    private boolean removeTreeNode(final Object o, final TreeNode<E> treeFirst, final int h, final Node<E>[] tab) {
+        TreeNode<E> target = (TreeNode<E>) treeFirst.getTreeNode(h, o);
+        if (target == null)
+            return false;
+        target.removeTreeNode(tab);
+        unlink(target);
+        size--;
+        modCount++;
+        return true;
+    }
+
     private void resize(final int newCapacity) {
         Node<E>[] oldTable = table;
         int oldCapacity = (oldTable == null) ? 0 : oldTable.length;
@@ -530,18 +589,56 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
                 Node<E> e = oldTable[i];
                 if (e != null) {
                     oldTable[i] = null;
-                    do {
-                        Node<E> next = e.next;
-                        int index = (newCapacity - 1) & e.hash;
-                        e.next = newTable[index];
-                        newTable[index] = e;
-                        e = next;
-                    } while (e != null);
+                    if (e instanceof TreeNode<E> treeNode) {
+                        treeNode.split(newTable, i, oldCapacity);
+                    } else if (e.next == null) {
+                        newTable[(newCapacity - 1) & e.hash] = e;
+                    } else {
+                        Node<E> loHead = null, loTail = null;
+                        Node<E> hiHead = null, hiTail = null;
+                        Node<E> next;
+                        do {
+                            next = e.next;
+                            if ((e.hash & oldCapacity) == 0) {
+                                if (loTail == null)
+                                    loHead = e;
+                                else
+                                    loTail.next = e;
+                                loTail = e;
+                            } else {
+                                if (hiTail == null)
+                                    hiHead = e;
+                                else
+                                    hiTail.next = e;
+                                hiTail = e;
+                            }
+                        } while ((e = next) != null);
+
+                        if (loTail != null) {
+                            loTail.next = null;
+                            newTable[i] = loHead;
+                        }
+                        if (hiTail != null) {
+                            hiTail.next = null;
+                            newTable[i + oldCapacity] = hiHead;
+                        }
+                    }
                 }
             }
         }
         table = newTable;
         threshold = (int) Math.min(newCapacity * (double) loadFactor, Integer.MAX_VALUE);
+    }
+
+    private boolean retainAllSet(final Collection<?> c) {
+        boolean modified = false;
+        Iterator<E> it = iterator();
+        while (it.hasNext())
+            if (!c.contains(it.next())) {
+                it.remove();
+                modified = true;
+            }
+        return modified;
     }
 
     private static int tableSizeFor(final int cap) {
@@ -554,30 +651,59 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         return (n < 0) ? 1 : (n >= MAXIMUM_CAPACITY) ? MAXIMUM_CAPACITY : n + 1;
     }
 
-    private void unlink(final Node<E> node) {
-        if(node.before != null)
-            node.before.after = node.after;
-        else
-            head = node.after;
-        if(node.after != null)
-            node.after.before = node.before;
-        else
-            tail = node.before;
-        node.before = null;
-        node.after = null;
+    private void treeifyBin(final int index) {
+        Node<E>[] currentTab = table;
+        if (currentTab == null || currentTab.length < MIN_TREEIFY_CAPACITY) {
+            resize(currentTab == null ? DEFAULT_INITIAL_CAPACITY : currentTab.length << 1);
+            return;
+        }
+        Node<E> first = currentTab[index];
+        if (first == null || first instanceof TreeNode<?>)
+            return;
+        TreeNode<E> hd = null;
+        TreeNode<E> tl = null;
+        for (Node<E> p = first; p != null; p = p.next) {
+            TreeNode<E> treeNode = new TreeNode<>(p.hash, p.element, null);
+            treeNode.before = p.before;
+            treeNode.after = p.after;
+            if (p.before == null)
+                head = treeNode;
+            else
+                p.before.after = treeNode;
+            if (p.after == null)
+                tail = treeNode;
+            else
+                p.after.before = treeNode;
+
+            if (tl == null)
+                hd = treeNode;
+            else {
+                treeNode.previous = tl;
+                tl.next = treeNode;
+            }
+            tl = treeNode;
+        }
+        currentTab[index] = hd;
+        hd.treeify(currentTab);
     }
 
-    private static final class Node<E> {
-        final int hash;
-        final E element;
-        Node<E> next;
-        Node<E> before;
-        Node<E> after;
-
-        public Node(int hash, E element, Node<E> next) {
-            this.hash = hash;
-            this.element = element;
-            this.next = next;
-        }
+    private void unlink(final Node<E> node) {
+        Node<E> target = node;
+        if (target.before == null && target.after == null && head != target && tail != target)
+            for (Node<E> cur = head; cur != null; cur = cur.after)
+                if (cur.hash == target.hash && Objects.equals(cur.element, target.element)) {
+                    target = cur;
+                    break;
+                }
+        if (target.before != null)
+            target.before.after = target.after;
+        else if (head == target)
+            head = target.after;
+        if (target.after != null)
+            target.after.before = target.before;
+        else if (tail == target)
+            tail = target.before;
+        target.before = null;
+        target.after = null;
     }
 }

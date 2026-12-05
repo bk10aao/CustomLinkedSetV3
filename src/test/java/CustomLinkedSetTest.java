@@ -553,6 +553,91 @@ class CustomLinkedSetTest {
         assertEquals(clone, customSet);
     }
 
+    private void assertExactInsertionOrder(final CustomLinkedSet<?> set, final Object... expected) {
+        List<Object> actual = new ArrayList<>();
+        for (Object element : set) {
+            actual.add(element);
+        }
+
+         assertEquals(java.util.Arrays.asList(expected), actual);
+        assertArrayEquals(expected, set.toArray());
+        assertEquals(java.util.Arrays.asList(expected).toString(), set.toString());
+    }
+
+    @Test
+    public void duplicateInsertion_preservesOriginalPositionInInsertionOrder() {
+        CustomLinkedSet<String> set = new CustomLinkedSet<>();
+        set.add("first");
+        set.add("second");
+        set.add("third");
+
+        assertFalse(set.add("first"));
+        assertExactInsertionOrder(set, "first", "second", "third");
+    }
+
+    @Test
+    public void removingHeadMiddleAndTail_preservesRemainingInsertionOrder() {
+        CustomLinkedSet<String> set = new CustomLinkedSet<>(List.of("a", "b", "c", "d", "e"));
+
+        assertTrue(set.remove("a"));
+        assertExactInsertionOrder(set, "b", "c", "d", "e");
+
+        assertTrue(set.remove("c"));
+        assertExactInsertionOrder(set, "b", "d", "e");
+
+        assertTrue(set.remove("e"));
+        assertExactInsertionOrder(set, "b", "d");
+    }
+
+    @Test
+    public void bulkOperationsAndClone_preserveInsertionOrder() {
+        CustomLinkedSet<String> set = new CustomLinkedSet<>(List.of("one", "two", "three"));
+        assertTrue(set.addAll(List.of("two", "four", "five")));
+        assertExactInsertionOrder(set, "one", "two", "three", "four", "five");
+
+        CustomLinkedSet<String> cloned = set.clone();
+        assertExactInsertionOrder(cloned, "one", "two", "three", "four", "five");
+
+        assertTrue(set.removeAll(List.of("two", "four")));
+        assertExactInsertionOrder(set, "one", "three", "five");
+
+        assertTrue(set.retainAll(List.of("five", "one")));
+        assertExactInsertionOrder(set, "one", "five");
+    }
+
+    @Test
+    public void resizingAcrossThresholds_preservesInsertionOrder() {
+        CustomLinkedSet<Integer> set = new CustomLinkedSet<>(4, 0.75f);
+        List<Integer> expected = IntStream.range(1, 200).boxed().toList();
+        expected.forEach(set::add);
+
+        assertEquals(expected.size(), set.size());
+        assertExactInsertionOrder(set, expected.toArray());
+    }
+
+    @Test
+    public void treeifiedCollisionsAndRemoval_preserveInsertionOrder() {
+        CustomLinkedSet<CollidingKey> set = new CustomLinkedSet<>(128, 0.75f);
+        int sharedHash = 0x1234;
+        CollidingKey[] keys = new CollidingKey[20];
+        for (int i = 0; i < keys.length; i++) {
+            keys[i] = new CollidingKey(i, sharedHash);
+            assertTrue(set.add(keys[i]));
+        }
+
+        assertFalse(set.add(new CollidingKey(3, sharedHash)));
+        assertExactInsertionOrder(set, (Object[]) keys);
+
+        assertTrue(set.remove(new CollidingKey(0, sharedHash)));
+        assertTrue(set.remove(new CollidingKey(10, sharedHash)));
+        assertTrue(set.remove(new CollidingKey(19, sharedHash)));
+
+        CollidingKey[] remaining = java.util.Arrays.stream(keys)
+                .filter(k -> k.id != 0 && k.id != 10 && k.id != 19)
+                .toArray(CollidingKey[]::new);
+        assertExactInsertionOrder(set, (Object[]) remaining);
+    }
+
     private void checkCorrectOrder(CustomLinkedSet<Integer> customSet, int maxNumber) {
         Iterator<Integer> iterator = customSet.iterator();
         for(int i = 10; i <= maxNumber; i+= 10)
@@ -564,5 +649,120 @@ class CustomLinkedSetTest {
         CustomLinkedSet<Integer> CustomLinkedSet = new CustomLinkedSet<>();
         IntStream.rangeClosed(1, entries).mapToObj(i -> i * 10).forEach(CustomLinkedSet::add);
         return CustomLinkedSet;
+    }
+
+    private static final class CollidingKey implements Comparable<CollidingKey> {
+        private final int id;
+        private final int bucketHash;
+
+        CollidingKey(final int id, final int bucketHash) {
+            this.id = id;
+            this.bucketHash = bucketHash;
+        }
+
+        @Override
+        public int hashCode() {
+            return bucketHash;
+        }
+
+        @Override
+        public boolean equals(final Object obj) {
+            if (this == obj) return true;
+            if (!(obj instanceof CollidingKey other)) return false;
+            return this.id == other.id;
+        }
+
+        @Override
+        public int compareTo(final CollidingKey other) {
+            return Integer.compare(this.id, other.id);
+        }
+
+        @Override
+        public String toString() {
+            return "K" + id;
+        }
+    }
+
+    @Test
+    public void retainAllWithSmallerSet_retainsOnlyMatchingElementsInInsertionOrder() {
+        CustomLinkedSet<String> set = new CustomLinkedSet<>(List.of("a", "b", "c", "d", "e"));
+        java.util.Set<String> toRetain = new java.util.LinkedHashSet<>(List.of("d", "b"));
+
+        assertTrue(set.retainAll(toRetain));
+        assertExactInsertionOrder(set, "b", "d");
+    }
+
+    @Test
+    public void retainAllWithSuperset_returnsFalseAndPreservesOrder() {
+        CustomLinkedSet<Integer> set = new CustomLinkedSet<>(List.of(10, 20, 30));
+        java.util.Set<Integer> superset = new java.util.LinkedHashSet<>(List.of(10, 20, 30, 40, 50));
+
+        assertFalse(set.retainAll(superset));
+        assertExactInsertionOrder(set, 10, 20, 30);
+    }
+
+    @Test
+    public void treeifiedCollisions_removingBelowUntreeifyThreshold_preservesOrderAndMembership() {
+        CustomLinkedSet<CollidingKey> set = new CustomLinkedSet<>(128, 0.75f);
+        int sharedHash = 0x4242;
+        int total = 16;
+        List<CollidingKey> inserted = new ArrayList<>(total);
+
+        for (int i = 0; i < total; i++) {
+            CollidingKey key = new CollidingKey(i, sharedHash);
+            assertTrue(set.add(key));
+            inserted.add(key);
+        }
+        for (int i = 0; i < 12; i++) {
+            assertTrue(set.remove(new CollidingKey(i, sharedHash)));
+            if (set.toString().equals("[]") && set.size() > 0) {
+                throw new AssertionError(
+                        "head became null after removing id=" + i + ", remaining size=" + set.size()
+                );
+            }
+        }
+
+        List<CollidingKey> expected = inserted.subList(12, total);
+        assertEquals(total - 12, set.size());
+        assertExactInsertionOrder(set, expected.toArray());
+        assertExactInsertionOrder(set, expected.toArray());
+        for (CollidingKey remaining : expected) {
+            assertTrue(set.contains(remaining));
+        }
+    }
+
+    @Test
+    public void setWithNullElement_supportsToStringHashCodeCloneAndRemoval() {
+        CustomLinkedSet<String> set = new CustomLinkedSet<>();
+        assertTrue(set.add("first"));
+        assertTrue(set.add(null));
+        assertTrue(set.add("third"));
+
+        assertEquals("[first, null, third]", set.toString());
+
+        CustomLinkedSet<String> cloned = set.clone();
+        assertEquals(set, cloned);
+        assertEquals(set.hashCode(), cloned.hashCode());
+        assertExactInsertionOrder(cloned, "first", null, "third");
+
+        assertTrue(set.remove(null));
+        assertExactInsertionOrder(set, "first", "third");
+    }
+
+    @Test
+    public void iterator_throwsConcurrentModificationException_onExternalMutation() {
+        CustomLinkedSet<Integer> set = new CustomLinkedSet<>(List.of(1, 2, 3));
+        Iterator<Integer> it = set.iterator();
+        assertEquals(1, it.next());
+
+        set.add(4);
+        assertThrows(java.util.ConcurrentModificationException.class, it::next);
+    }
+
+    @Test
+    public void iterator_removeBeforeNext_throwsIllegalStateException() {
+        CustomLinkedSet<Integer> set = new CustomLinkedSet<>(List.of(1, 2));
+        Iterator<Integer> it = set.iterator();
+        assertThrows(IllegalStateException.class, it::remove);
     }
 }
