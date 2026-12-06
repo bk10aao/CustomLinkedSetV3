@@ -120,9 +120,14 @@ substitute for external synchronization under concurrent access.
 `loadFactor` is `final` after construction, and table capacity is capped at `MAXIMUM_CAPACITY` (`1 << 30`). Once a set
 reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond that ceiling.
 
-## V3 vs JDK
+## Related Versions
 
-### Time Complexity
+- **Version 1** (hash-table and doubly-linked-list implementation with node recycling) can be found [here](https://github.com/bk10aao/CustomLinkedSet).
+- **Version 2** (backed by a Java `HashMap`) can be found [here](https://github.com/bk10aao/CustomLinkedSetV2).
+
+All methods implemented are identical to those found in the Java [Set](https://docs.oracle.com/javase/8/docs/api/java/util/Set.html) interface.
+
+## Time Complexity
 
 | Operation                                                |                                  V3                                   |                                  JDK                                  | Winner  |
 |:---------------------------------------------------------|:---------------------------------------------------------------------:|:---------------------------------------------------------------------:|:-------:|
@@ -149,7 +154,7 @@ reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond
 | **`toArray(T[] a)`**                                     |                                $O(N)$                                 |                                $O(N)$                                 | **Tie** |
 | **`toString()`**                                         |                                $O(N)$                                 |                                $O(N)$                                 | **Tie** |
 
-### Space Complexity
+## Space Complexity
 
 | Operation                                                |                                     V3                                      |                                     JDK                                     | Winner  |
 |:---------------------------------------------------------|:---------------------------------------------------------------------------:|:---------------------------------------------------------------------------:|:-------:|
@@ -175,62 +180,6 @@ reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond
 | **`toArray()`**                                          |                                   $O(N)$                                    |                                   $O(N)$                                    | **Tie** |
 | **`toArray(T[] a)`**                                     |                                   $O(N)$                                    |                                   $O(N)$                                    | **Tie** |
 | **`toString()`**                                         |                                   $O(N)$                                    |                                   $O(N)$                                    | **Tie** |
-
-## V3 vs V2
-
-### Time Complexity
-
-| Operation                                                |                                  V3                                   |                                   V2                                   | Winner  |
-|:---------------------------------------------------------|:---------------------------------------------------------------------:|:----------------------------------------------------------------------:|:-------:|
-| **`constructor()`**                                      |                                $O(1)$                                 |                                 $O(1)$                                 | **Tie** |
-| **`constructor(int initialCapacity)`**                   |                                $O(1)$                                 |                                 $O(1)$                                 | **Tie** |
-| **`constructor(int initialCapacity, float loadFactor)`** |                                $O(1)$                                 |                                 $O(1)$                                 | **Tie** |
-| **`constructor(Collection<? extends E> c)`**             |                        $O(N)$ / $O(N \log N)$                         |                         $O(N)$ / $O(N \log N)$                         | **Tie** |
-| **`add(E e)`**                                           |           **$O(1)$** *(Amortized)*<br>$O(\log N)$ *(Worst)*           |           **$O(1)$** *(Amortized)*<br>$O(\log N)$ *(Worst)*            | **Tie** |
-| **`addAll(Collection<? extends E> c)`**                  |                        $O(M)$ / $O(M \log N)$                         | **$O(N + M)$** *(Always copies)*<br>$O((N + M) \log(N + M))$ *(Worst)* | **V3**  |
-| **`clear()`**                                            |                                $O(C)$                                 |                                 $O(C)$                                 | **Tie** |
-| **`clone()`**                                            |                              $O(N + C)$                               |                               $O(N + C)$                               | **Tie** |
-| **`contains(Object o)`**                                 |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*              |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*               | **Tie** |
-| **`containsAll(Collection<?> c)`**                       |                        $O(M)$ / $O(M \log N)$                         |                         $O(M)$ / $O(M \log N)$                         | **Tie** |
-| **`equals(Object o)`**                                   |                        $O(N)$ / $O(N \log N)$                         |                         $O(N)$ / $O(N \log N)$                         | **Tie** |
-| **`hashCode()`**                                         |                                $O(N)$                                 |                                 $O(N)$                                 | **Tie** |
-| **`isEmpty()`**                                          |                                $O(1)$                                 |                                 $O(1)$                                 | **Tie** |
-| **`iterator()`**                                         |                $O(1)$ *(Init)*<br>$O(N)$ *(Traversal)*                |                $O(1)$ *(Init)*<br>$O(N)$ *(Traversal)*                 | **Tie** |
-| **`remove(Object o)`**                                   |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*              |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*               | **Tie** |
-| **`removeAll(Collection<?> c)`**                         | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)* | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)*  | **Tie** |
-| **`retainAll(Collection<?> c)`**                         | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)* | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)*  | **Tie** |
-| **`size()`**                                             |                                $O(1)$                                 |                                 $O(1)$                                 | **Tie** |
-| **`spliterator()`**                                      |                $O(1)$ *(Init)*<br>$O(N)$ *(Traversal)*                |                $O(1)$ *(Init)*<br>$O(N)$ *(Traversal)*                 | **Tie** |
-| **`toArray()`**                                          |                                $O(N)$                                 |                                 $O(N)$                                 | **Tie** |
-| **`toArray(T[] a)`**                                     |                                $O(N)$                                 |                                 $O(N)$                                 | **Tie** |
-| **`toString()`**                                         |                                $O(N)$                                 |                                 $O(N)$                                 | **Tie** |
-
-### Space Complexity
-
-| Operation                                                |                       V3                        |                       V2                       | Winner  |
-|:---------------------------------------------------------|:-----------------------------------------------:|:----------------------------------------------:|:-------:|
-| **`constructor()`**                                      |            $O(1)$ *(Deferred alloc)*            |           $O(1)$ *(Deferred alloc)*            | **Tie** |
-| **`constructor(int initialCapacity)`**                   |            $O(1)$ *(Deferred alloc)*            |           $O(1)$ *(Deferred alloc)*            | **Tie** |
-| **`constructor(int initialCapacity, float loadFactor)`** |            $O(1)$ *(Deferred alloc)*            |           $O(1)$ *(Deferred alloc)*            | **Tie** |
-| **`constructor(Collection<? extends E> c)`**             |   $O(N + C)$ *(Structure)*<br>$O(1)$ *(Aux)*    |   $O(N + C)$ *(Structure)*<br>$O(1)$ *(Aux)*   | **Tie** |
-| **`add(E e)`**                                           | **$O(1)$** *(Amortized)*<br>$O(C')$ *(Resize)*  | **$O(1)$** *(Amortized)*<br>$O(C')$ *(Resize)* | **Tie** |
-| **`addAll(Collection<? extends E> c)`**                  |  **$O(1)$** *(In-place)*<br>$O(C')$ *(Resize)*  |     $O(N + M + C')$ *(Allocates new map)*      | **V3**  |
-| **`clear()`**                                            |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
-| **`clone()`**                                            |             $O(N + C)$ *(New set)*              |             $O(N + C)$ *(New set)*             | **Tie** |
-| **`contains(Object o)`**                                 |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
-| **`containsAll(Collection<?> c)`**                       |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
-| **`equals(Object o)`**                                   |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
-| **`hashCode()`**                                         |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
-| **`isEmpty()`**                                          |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
-| **`iterator()`**                                         |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
-| **`remove(Object o)`**                                   |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
-| **`removeAll(Collection<?> c)`**                         | $O(1)$ *(Hashed `c`)*<br>$O(M)$ *(Temp filter)* |                 $O(1)$ *(Aux)*                 | **V2**  |
-| **`retainAll(Collection<?> c)`**                         | $O(1)$ *(Hashed `c`)*<br>$O(M)$ *(Temp filter)* |                 $O(1)$ *(Aux)*                 | **V2**  |
-| **`size()`**                                             |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
-| **`spliterator()`**                                      |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
-| **`toArray()`**                                          |             $O(N)$ *(Output array)*             |            $O(N)$ *(Output array)*             | **Tie** |
-| **`toArray(T[] a)`**                                     |   $O(1)$ *(Fits `a`)*<br>$O(N)$ *(New array)*   |  $O(1)$ *(Fits `a`)*<br>$O(N)$ *(New array)*   | **Tie** |
-| **`toString()`**                                         |            $O(N)$ *(Output string)*             |            $O(N)$ *(Output string)*            | **Tie** |
 
 ### Asymptotic Variables & Parameters
 
