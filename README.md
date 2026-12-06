@@ -156,30 +156,30 @@ All methods implemented are identical to those found in the Java [Set](https://d
 
 ## Space Complexity
 
-| Operation                                                |                                     V3                                      |                                    JDK                                    | Winner  |
-|:---------------------------------------------------------|:---------------------------------------------------------------------------:|:-------------------------------------------------------------------------:|:-------:|
-| **`constructor()`**                                      |                                   $O(1)$                                    |                                  $O(1)$                                   | **Tie** |
-| **`constructor(int initialCapacity)`**                   |                            $O(1)$ *(Lazy table)*                            |                          $O(C)$ *(Eager table)*                           | **V3**  |
-| **`constructor(int initialCapacity, float loadFactor)`** |                            $O(1)$ *(Lazy table)*                            |                          $O(C)$ *(Eager table)*                           | **V3**  |
-| **`constructor(Collection<? extends E> c)`**             |                                 $O(N + C)$                                  |                                $O(N + C)$                                 | **Tie** |
-| **`add(E e)`**                                           |              $O(1)$ *(No resize)*<br>$O(C')$ *(When resizing)*              |             $O(1)$ *(No resize)*<br>$O(C')$ *(When resizing)*             | **Tie** |
-| **`addAll(Collection<? extends E> c)`**                  |                  $O(C' + M)$ *(New nodes & table growth)*                   |                $O(C' + M)$ *(New entries & table growth)*                 | **Tie** |
-| **`clear()`**                                            |                            $O(1)$ *(Auxiliary)*                             |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
-| **`clone()`**                                            |                                 $O(N + C)$                                  |                                $O(N + C)$                                 | **Tie** |
-| **`contains(Object o)`**                                 |                            $O(1)$ *(Auxiliary)*                             |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
-| **`containsAll(Collection<?> c)`**                       |                            $O(1)$ *(Auxiliary)*                             |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
-| **`equals(Object o)`**                                   |                            $O(1)$ *(Auxiliary)*                             |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
-| **`hashCode()`**                                         |                            $O(1)$ *(Auxiliary)*                             |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
-| **`isEmpty()`**                                          |                                   $O(1)$                                    |                                  $O(1)$                                   | **Tie** |
-| **`iterator()`**                                         |                            $O(1)$ *(Auxiliary)*                             |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
-| **`remove(Object o)`**                                   |                            $O(1)$ *(Auxiliary)*                             |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
-| **`removeAll(Collection<?> c)`**                         | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & $> 16$)*<br>$O(1)$ *(Otherwise)* | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & > 16)*<br>$O(1)$ *(Otherwise)* | **Tie** |
-| **`retainAll(Collection<?> c)`**                         | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & $> 16$)*<br>$O(1)$ *(Otherwise)* | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & > 16)*<br>$O(1)$ *(Otherwise)* | **Tie** |
-| **`size()`**                                             |                                   $O(1)$                                    |                                  $O(1)$                                   | **Tie** |
-| **`spliterator()`**                                      |                            $O(1)$ *(Auxiliary)*                             |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
-| **`toArray()`**                                          |                                   $O(N)$                                    |                                  $O(N)$                                   | **Tie** |
-| **`toArray(T[] a)`**                                     |                                   $O(N)$                                    |                                  $O(N)$                                   | **Tie** |
-| **`toString()`**                                         |                                   $O(N)$                                    |                                  $O(N)$                                   | **Tie** |
+| Operation                                                |                                    V3                                     |                                    JDK                                    | Winner  |
+|:---------------------------------------------------------|:-------------------------------------------------------------------------:|:-------------------------------------------------------------------------:|:-------:|
+| **`constructor()`**                                      |                                  $O(1)$                                   |                                  $O(1)$                                   | **Tie** |
+| **`constructor(int initialCapacity)`**                   |                           $O(1)$ *(Lazy table)*                           |                          $O(C)$ *(Eager table)*                           | **V3**  |
+| **`constructor(int initialCapacity, float loadFactor)`** |                           $O(1)$ *(Lazy table)*                           |                          $O(C)$ *(Eager table)*                           | **V3**  |
+| **`constructor(Collection<? extends E> c)`**             |                                $O(N + C)$                                 |                                $O(N + C)$                                 | **Tie** |
+| **`add(E e)`**                                           |             $O(1)$ *(No resize)*<br>$O(C')$ *(When resizing)*             |             $O(1)$ *(No resize)*<br>$O(C')$ *(When resizing)*             | **Tie** |
+| **`addAll(Collection<? extends E> c)`**                  |                 $O(C' + M)$ *(New nodes & table growth)*                  |                $O(C' + M)$ *(New entries & table growth)*                 | **Tie** |
+| **`clear()`**                                            |                           $O(1)$ *(Auxiliary)*                            |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
+| **`clone()`**                                            |                                $O(N + C)$                                 |                                $O(N + C)$                                 | **Tie** |
+| **`contains(Object o)`**                                 |                           $O(1)$ *(Auxiliary)*                            |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
+| **`containsAll(Collection<?> c)`**                       |                           $O(1)$ *(Auxiliary)*                            |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
+| **`equals(Object o)`**                                   |                           $O(1)$ *(Auxiliary)*                            |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
+| **`hashCode()`**                                         |                           $O(1)$ *(Auxiliary)*                            |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
+| **`isEmpty()`**                                          |                                  $O(1)$                                   |                                  $O(1)$                                   | **Tie** |
+| **`iterator()`**                                         |                           $O(1)$ *(Auxiliary)*                            |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
+| **`remove(Object o)`**                                   |                           $O(1)$ *(Auxiliary)*                            |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
+| **`removeAll(Collection<?> c)`**                         | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & > 16)*<br>$O(1)$ *(Otherwise)* | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & > 16)*<br>$O(1)$ *(Otherwise)* | **Tie** |
+| **`retainAll(Collection<?> c)`**                         | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & > 16)*<br>$O(1)$ *(Otherwise)* | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & > 16)*<br>$O(1)$ *(Otherwise)* | **Tie** |
+| **`size()`**                                             |                                  $O(1)$                                   |                                  $O(1)$                                   | **Tie** |
+| **`spliterator()`**                                      |                           $O(1)$ *(Auxiliary)*                            |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
+| **`toArray()`**                                          |                                  $O(N)$                                   |                                  $O(N)$                                   | **Tie** |
+| **`toArray(T[] a)`**                                     |                                  $O(N)$                                   |                                  $O(N)$                                   | **Tie** |
+| **`toString()`**                                         |                                  $O(N)$                                   |                                  $O(N)$                                   | **Tie** |
 
 ### Asymptotic Variables & Parameters
 
