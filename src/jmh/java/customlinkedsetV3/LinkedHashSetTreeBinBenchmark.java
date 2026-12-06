@@ -8,6 +8,7 @@ import org.openjdk.jmh.annotations.Measurement;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OperationsPerInvocation;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -20,6 +21,7 @@ import org.openjdk.jmh.runner.options.OptionsBuilder;
 import org.openjdk.jmh.runner.options.TimeValue;
 
 import java.util.LinkedHashSet;
+import java.util.Random;
 import java.util.concurrent.TimeUnit;
 
 @State(Scope.Benchmark)
@@ -30,9 +32,17 @@ import java.util.concurrent.TimeUnit;
 @Fork(value = 3, jvmArgsAppend = {"-Xms2g", "-Xmx2g"})
 public class LinkedHashSetTreeBinBenchmark {
 
+    private static final int LOOKUP_BLOCK = 1000;
     private static final int TREE_BUCKET_KEYS = 32;
     private static final int UNTREEIFY_START_KEYS = 12;
     private static final int UNTREEIFY_REMOVE_COUNT = 7; // 12 -> 5 (<= untreeify threshold of 6)
+
+    @Param({"10000", "20000", "30000", "40000", "50000", "60000", "70000", "80000", "90000", "100000"})
+    public int size;
+
+    private LinkedHashSet<Integer> baseSet;
+    private Integer[] hitKeys;
+    private int removeCursor;
 
     private LinkedHashSet<Collider> treeCollisionSet;
     private Collider[] treeColliders;
@@ -82,9 +92,36 @@ public class LinkedHashSetTreeBinBenchmark {
         }
     }
 
+    /** Fresh copy per invocation for destructive single-element remove/re-add benchmarks. */
+    @State(Scope.Thread)
+    public static class Fresh {
+        @Param({"10000", "20000", "30000", "40000", "50000", "60000", "70000", "80000", "90000", "100000"})
+        public int size;
+
+        LinkedHashSet<Integer> base;
+        LinkedHashSet<Integer> work;
+
+        @Setup(Level.Trial)
+        public void trial() {
+            base = new LinkedHashSet<>();
+            for (int i = 0; i < size; i++) {
+                base.add(i);
+            }
+        }
+
+        @Setup(Level.Invocation)
+        @SuppressWarnings("unchecked")
+        public void fresh() {
+            work = (LinkedHashSet<Integer>) base.clone();
+        }
+    }
+
     /** Fresh treeified collision set per invocation for untreeification benchmarks. */
     @State(Scope.Thread)
     public static class FreshTreeBin {
+        @Param({"10000", "20000", "30000", "40000", "50000", "60000", "70000", "80000", "90000", "100000"})
+        public int size;
+
         LinkedHashSet<Collider> work;
         Collider[] keysToRemove;
 
@@ -108,6 +145,18 @@ public class LinkedHashSetTreeBinBenchmark {
 
     @Setup(Level.Trial)
     public void setupTrial() {
+        Random random = new Random(42);
+
+        baseSet = new LinkedHashSet<>();
+        for (int i = 0; i < size; i++) {
+            baseSet.add(i);
+        }
+
+        hitKeys = new Integer[LOOKUP_BLOCK];
+        for (int i = 0; i < LOOKUP_BLOCK; i++) {
+            hitKeys[i] = random.nextInt(size);
+        }
+
         treeCollisionSet = new LinkedHashSet<>(64);
         treeColliders = new Collider[TREE_BUCKET_KEYS];
         for (int i = 0; i < TREE_BUCKET_KEYS; i++) {
@@ -122,7 +171,9 @@ public class LinkedHashSetTreeBinBenchmark {
             comparableTreeSet.add(comparableColliders[i]);
         }
 
-        if (treeCollisionSet.size() != TREE_BUCKET_KEYS || comparableTreeSet.size() != TREE_BUCKET_KEYS) {
+        if (baseSet.size() != size
+                || treeCollisionSet.size() != TREE_BUCKET_KEYS
+                || comparableTreeSet.size() != TREE_BUCKET_KEYS) {
             throw new IllegalStateException("tree bin fixture setup failed");
         }
     }
@@ -168,11 +219,22 @@ public class LinkedHashSetTreeBinBenchmark {
         return f.work.size();
     }
 
+    @Benchmark
+    public boolean benchmarkRemoveAndReaddFresh(Fresh f) {
+        Integer key = hitKeys[removeCursor];
+        removeCursor = (removeCursor + 1 == LOOKUP_BLOCK) ? 0 : removeCursor + 1;
+        boolean removed = f.work.remove(key);
+        f.work.add(key);
+        return removed;
+    }
+
     public static void main(String[] args) throws RunnerException {
         Options opt = new OptionsBuilder()
                 .include(LinkedHashSetTreeBinBenchmark.class.getSimpleName())
                 .mode(Mode.AverageTime)
                 .timeUnit(TimeUnit.NANOSECONDS)
+                .param("size", "10000", "20000", "30000", "40000", "50000",
+                        "60000", "70000", "80000", "90000", "100000")
                 .warmupIterations(5)
                 .warmupTime(TimeValue.seconds(1))
                 .measurementIterations(10)

@@ -18,15 +18,28 @@ when capacity and collision thresholds are met.
 `CustomLinkedSet` (V3) is a standalone, insertion-ordered set backed by a separate-chaining hash table, an internal
 doubly-linked list (`head` to `tail`), and Red-Black tree bins for heavy hash collisions.
 
+- **Lower per-element node overhead:** Stores elements directly in `Node<E>` / `TreeNode<E>` without a `Map.Entry` 
+wrapper or dummy `PRESENT` value/boolean field.
+- **Avoided upfront & runaway allocation:** Defers bucket array allocation until needed and caps bulk pre-allocation at 
+`MAXIMUM_PREALLOCATE_CAPACITY` (`1 << 20`).
+- **Bounded collision scaling & threshold-aware bulk ops:** Upgrades colliding buckets (`>= 8` nodes when capacity `>= 64`) 
+to Red-Black trees, untreeifies (`<= 6` nodes), and adapts `removeAll` / `retainAll` around `SET_CONVERSION_THRESHOLD` (`16`).
+
+See **Design Highlights** and **Trade-Offs & Architectural Limitations** below for full implementation details and complexity bounds.
+
+## Design Highlights
+
 ### 1. Direct `Node<E>` Storage Without `Map.Entry` or a `PRESENT` Sentinel/Boolean
 Unlike map-backed sets that wrap keys in `Map.Entry` objects alongside a dummy `PRESENT` value or boolean flag,
 `CustomLinkedSet` stores elements directly in its own `Node<E>` (`hash`, `element`, `next`, `before`, and `after`),
-upgrading to `TreeNode<E>` only for treeified buckets. Dropping that extra boolean field saves per-entry memory
-(including field and object/padding overhead across large sets), avoiding per-entry dummy-field overhead and keeping
-node storage focused on set membership, bucket structure, and insertion order.
+upgrading to `TreeNode<E>` only for treeified buckets. Dropping a `PRESENT` reference saves 4 bytes per node under
+compressed OOPs (or 1 byte for a `boolean` flag)—and up to 8 bytes total per node if removing that field crosses an
+8-byte alignment boundary (e.g., shrinking a 32-byte padded node to 24 bytes), saving $4N$ to $8N$ bytes across $N$
+entries alongside avoiding extra wrapper/entry overhead.
 
 ### 2. Red-Black Tree Bucket Fallback & Untreeification
-When a non-tree bucket reaches `TREEIFY_THRESHOLD` (`8`) nodes on insertion:
+When a new insertion into a non-tree bucket passes `binCount >= TREEIFY_THRESHOLD - 1` (`TREEIFY_THRESHOLD = 8`,
+i.e., once the bin reaches 8 nodes):
 - If the backing table is `null` or smaller than `MIN_TREEIFY_CAPACITY` (`64`), the set resizes instead of treeifying.
 - Once table capacity is at least `64`, the bucket converts into a Red-Black tree (`TreeNode`), giving $O(\log k)$
   search, insertion, and removal within heavily colliding bins.
@@ -109,60 +122,111 @@ reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond
 
 ## Time Complexity
 
-| Operation                                                |                                V3                                 |                                JDK                                | Winner  |
-|:---------------------------------------------------------|:-----------------------------------------------------------------:|:-----------------------------------------------------------------:|:-------:|
-| **`constructor()`**                                      |                              $O(1)$                               |                              $O(1)$                               | **Tie** |
-| **`constructor(int initialCapacity)`**                   |                              $O(1)$                               |                              $O(1)$                               | **Tie** |
-| **`constructor(int initialCapacity, float loadFactor)`** |                              $O(1)$                               |                              $O(1)$                               | **Tie** |
-| **`constructor(Collection<? extends E> c)`**             |                      $O(N)$ / $O(N \log N)$                       |                      $O(N)$ / $O(N \log N)$                       | **Tie** |
-| **`add(E e)`**                                           |           **$O(1)$** (Amortized)<br>$O(\log N)$ (Worst)           |           **$O(1)$** (Amortized)<br>$O(\log N)$ (Worst)           | **Tie** |
-| **`addAll(Collection<? extends E> c)`**                  |                      $O(M)$ / $O(M \log N)$                       |                      $O(M)$ / $O(M \log N)$                       | **Tie** |
-| **`clear()`**                                            |                              $O(C)$                               |                              $O(C)$                               | **Tie** |
-| **`clone()`**                                            |                            $O(N + C)$                             |                            $O(N + C)$                             | **Tie** |
-| **`contains(Object o)`**                                 |              **$O(1)$** (Avg)<br>$O(\log N)$ (Worst)              |              **$O(1)$** (Avg)<br>$O(\log N)$ (Worst)              | **Tie** |
-| **`containsAll(Collection<?> c)`**                       |                      $O(M)$ / $O(M \log N)$                       |                      $O(M)$ / $O(M \log N)$                       | **Tie** |
-| **`equals(Object o)`**                                   |                      $O(N)$ / $O(N \log N)$                       |                      $O(N)$ / $O(N \log N)$                       | **Tie** |
-| **`hashCode()`**                                         |                            $O(N + C)$                             |                            $O(N + C)$                             | **Tie** |
-| **`isEmpty()`**                                          |                              $O(1)$                               |                              $O(1)$                               | **Tie** |
-| **`iterator()`**                                         | $O(1)$ (Avg Init) / $O(C)$ (Worst Init)<br>$O(N + C)$ (Traversal) | $O(1)$ (Avg Init) / $O(C)$ (Worst Init)<br>$O(N + C)$ (Traversal) | **Tie** |
-| **`remove(Object o)`**                                   |              **$O(1)$** (Avg)<br>$O(\log N)$ (Worst)              |              **$O(1)$** (Avg)<br>$O(\log N)$ (Worst)              | **Tie** |
-| **`removeAll(Collection<?> c)`**                         |                            $O(N + M)$                             |                            $O(N + M)$                             | **Tie** |
-| **`retainAll(Collection<?> c)`**                         |                            $O(N + M)$                             |                            $O(N + M)$                             | **Tie** |
-| **`size()`**                                             |                              $O(1)$                               |                              $O(1)$                               | **Tie** |
-| **`spliterator()`**                                      |              $O(1)$ (Init)<br>$O(N + C)$ (Traversal)              |              $O(1)$ (Init)<br>$O(N + C)$ (Traversal)              | **Tie** |
-| **`toArray()`**                                          |                            $O(N + C)$                             |                            $O(N + C)$                             | **Tie** |
-| **`toArray(T[] a)`**                                     |                            $O(N + C)$                             |                            $O(N + C)$                             | **Tie** |
-| **`toString()`**                                         |                            $O(N + C)$                             |                            $O(N + C)$                             | **Tie** |
+| Operation                                                |                                  V3                                   |                                  JDK                                  | Winner  |
+|:---------------------------------------------------------|:---------------------------------------------------------------------:|:---------------------------------------------------------------------:|:-------:|
+| **`constructor()`**                                      |                                $O(1)$                                 |                                $O(1)$                                 | **Tie** |
+| **`constructor(int initialCapacity)`**                   |                                $O(1)$                                 |                                $O(1)$                                 | **Tie** |
+| **`constructor(int initialCapacity, float loadFactor)`** |                                $O(1)$                                 |                                $O(1)$                                 | **Tie** |
+| **`constructor(Collection<? extends E> c)`**             |                        $O(N)$ / $O(N \log N)$                         |                        $O(N)$ / $O(N \log N)$                         | **Tie** |
+| **`add(E e)`**                                           |           **$O(1)$** *(Amortized)*<br>$O(\log N)$ *(Worst)*           |           **$O(1)$** *(Amortized)*<br>$O(\log N)$ *(Worst)*           | **Tie** |
+| **`addAll(Collection<? extends E> c)`**                  |                        $O(M)$ / $O(M \log N)$                         |                        $O(M)$ / $O(M \log N)$                         | **Tie** |
+| **`clear()`**                                            |                                $O(C)$                                 |                                $O(C)$                                 | **Tie** |
+| **`clone()`**                                            |                              $O(N + C)$                               |                              $O(N + C)$                               | **Tie** |
+| **`contains(Object o)`**                                 |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*              |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*              | **Tie** |
+| **`containsAll(Collection<?> c)`**                       |                        $O(M)$ / $O(M \log N)$                         |                        $O(M)$ / $O(M \log N)$                         | **Tie** |
+| **`equals(Object o)`**                                   |                        $O(N)$ / $O(N \log N)$                         |                        $O(N)$ / $O(N \log N)$                         | **Tie** |
+| **`hashCode()`**                                         |                                $O(N)$                                 |                                $O(N)$                                 | **Tie** |
+| **`isEmpty()`**                                          |                                $O(1)$                                 |                                $O(1)$                                 | **Tie** |
+| **`iterator()`**                                         |                $O(1)$ *(Init)*<br>$O(N)$ *(Traversal)*                |              $O(1)$ *(Init)*<br>$O(N + C)$ *(Traversal)*              | **Tie** |
+| **`remove(Object o)`**                                   |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*              |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*              | **Tie** |
+| **`removeAll(Collection<?> c)`**                         | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)* | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)* | **Tie** |
+| **`retainAll(Collection<?> c)`**                         | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)* | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)* | **Tie** |
+| **`size()`**                                             |                                $O(1)$                                 |                                $O(1)$                                 | **Tie** |
+| **`spliterator()`**                                      |                $O(1)$ *(Init)*<br>$O(N)$ *(Traversal)*                |              $O(1)$ *(Init)*<br>$O(N + C)$ *(Traversal)*              | **Tie** |
+| **`toArray()`**                                          |                                $O(N)$                                 |                                $O(N)$                                 | **Tie** |
+| **`toArray(T[] a)`**                                     |                                $O(N)$                                 |                                $O(N)$                                 | **Tie** |
+| **`toString()`**                                         |                                $O(N)$                                 |                                $O(N)$                                 | **Tie** |
 
 ## Space Complexity
 
-| Operation / Structure                                    |                                             V3                                              |                             JDK                              | Winner  |
-|:---------------------------------------------------------|:-------------------------------------------------------------------------------------------:|:------------------------------------------------------------:|:-------:|
-| **`constructor()`**                                      |                                           $O(1)$                                            |                            $O(1)$                            | **Tie** |
-| **`constructor(int initialCapacity)`**                   |                                           $O(1)$                                            |                            $O(1)$                            | **Tie** |
-| **`constructor(int initialCapacity, float loadFactor)`** |                                           $O(1)$                                            |                            $O(1)$                            | **Tie** |
-| **`constructor(Collection<? extends E> c)`**             |                                         $O(N + C)$                                          |                          $O(N + C)$                          | **Tie** |
-| **`add(E e)`**                                           |                $O(1)$ *(Amortized / no resize)*<br>$O(C)$ *(When resizing)*                 | $O(1)$ *(Amortized / no resize)*<br>$O(C)$ *(When resizing)* | **Tie** |
-| **`addAll(Collection<? extends E> c)`**                  |                                           $O(C)$                                            |                            $O(C)$                            | **Tie** |
-| **`clear()`**                                            |                                    $O(1)$ *(Auxiliary)*                                     |                     $O(1)$ *(Auxiliary)*                     | **Tie** |
-| **`clone()`**                                            |                                         $O(N + C)$                                          |                          $O(N + C)$                          | **Tie** |
-| **`contains(Object o)`**                                 |                                    $O(1)$ *(Auxiliary)*                                     |                     $O(1)$ *(Auxiliary)*                     | **Tie** |
-| **`containsAll(Collection<?> c)`**                       |                                    $O(1)$ *(Auxiliary)*                                     |                     $O(1)$ *(Auxiliary)*                     | **Tie** |
-| **`equals(Object o)`**                                   |                                    $O(1)$ *(Auxiliary)*                                     |                     $O(1)$ *(Auxiliary)*                     | **Tie** |
-| **`hashCode()`**                                         |                                    $O(1)$ *(Auxiliary)*                                     |                     $O(1)$ *(Auxiliary)*                     | **Tie** |
-| **`isEmpty()`**                                          |                                           $O(1)$                                            |                            $O(1)$                            | **Tie** |
-| **`iterator()`**                                         |                                    $O(1)$ *(Auxiliary)*                                     |                     $O(1)$ *(Auxiliary)*                     | **Tie** |
-| **`remove(Object o)`**                                   |                                    $O(1)$ *(Auxiliary)*                                     |                     $O(1)$ *(Auxiliary)*                     | **Tie** |
-| **`removeAll(Collection<?> c)`**                         | $O(\min(M, N))$ *(Auxiliary when wrapping large non-`Set` `c` in a `HashSet`)*<br> / $O(1)$ | $O(\min(M, N))$ / $O(1)$ *(Depending on `Set`/lookup path)*  | **Tie** |
-| **`retainAll(Collection<?> c)`**                         | $O(\min(M, N))$ *(Auxiliary when wrapping large non-`Set` `c` in a `HashSet`)*<br> / $O(1)$ | $O(\min(M, N))$ / $O(1)$ *(Depending on `Set`/lookup path)*  | **Tie** |
-| **`size()`**                                             |                                           $O(1)$                                            |                            $O(1)$                            | **Tie** |
-| **`spliterator()`**                                      |                                    $O(1)$ *(Auxiliary)*                                     |                     $O(1)$ *(Auxiliary)*                     | **Tie** |
-| **`toArray()`**                                          |                                           $O(N)$                                            |                            $O(N)$                            | **Tie** |
-| **`toArray(T[] a)`**                                     |                                           $O(N)$                                            |                            $O(N)$                            | **Tie** |
-| **`toString()`**                                         |                                           $O(N)$                                            |                            $O(N)$                            | **Tie** |
+| Operation                                                |                                     V3                                      |                                     JDK                                     | Winner  |
+|:---------------------------------------------------------|:---------------------------------------------------------------------------:|:---------------------------------------------------------------------------:|:-------:|
+| **`constructor()`**                                      |                                   $O(1)$                                    |                                   $O(1)$                                    | **Tie** |
+| **`constructor(int initialCapacity)`**                   |                            $O(1)$ *(Lazy table)*                            |                           $O(C)$ *(Eager table)*                            | **V3**  |
+| **`constructor(int initialCapacity, float loadFactor)`** |                            $O(1)$ *(Lazy table)*                            |                           $O(C)$ *(Eager table)*                            | **V3**  |
+| **`constructor(Collection<? extends E> c)`**             |                                 $O(N + C)$                                  |                                 $O(N + C)$                                  | **Tie** |
+| **`add(E e)`**                                           |              $O(1)$ *(No resize)*<br>$O(C)$ *(When resizing)*               |              $O(1)$ *(No resize)*<br>$O(C)$ *(When resizing)*               | **Tie** |
+| **`addAll(Collection<? extends E> c)`**                  |                   $O(C + M)$ *(New nodes & table growth)*                   |                  $O(C + M)$ *(New entries & table growth)*                  | **Tie** |
+| **`clear()`**                                            |                            $O(1)$ *(Auxiliary)*                             |                            $O(1)$ *(Auxiliary)*                             | **Tie** |
+| **`clone()`**                                            |                                 $O(N + C)$                                  |                                 $O(N + C)$                                  | **Tie** |
+| **`contains(Object o)`**                                 |                            $O(1)$ *(Auxiliary)*                             |                            $O(1)$ *(Auxiliary)*                             | **Tie** |
+| **`containsAll(Collection<?> c)`**                       |                            $O(1)$ *(Auxiliary)*                             |                            $O(1)$ *(Auxiliary)*                             | **Tie** |
+| **`equals(Object o)`**                                   |                            $O(1)$ *(Auxiliary)*                             |                            $O(1)$ *(Auxiliary)*                             | **Tie** |
+| **`hashCode()`**                                         |                            $O(1)$ *(Auxiliary)*                             |                            $O(1)$ *(Auxiliary)*                             | **Tie** |
+| **`isEmpty()`**                                          |                                   $O(1)$                                    |                                   $O(1)$                                    | **Tie** |
+| **`iterator()`**                                         |                            $O(1)$ *(Auxiliary)*                             |                            $O(1)$ *(Auxiliary)*                             | **Tie** |
+| **`remove(Object o)`**                                   |                            $O(1)$ *(Auxiliary)*                             |                            $O(1)$ *(Auxiliary)*                             | **Tie** |
+| **`removeAll(Collection<?> c)`**                         | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & $> 16$)*<br>$O(1)$ *(Otherwise)* | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & $> 16$)*<br>$O(1)$ *(Otherwise)* | **Tie** |
+| **`retainAll(Collection<?> c)`**                         | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & $> 16$)*<br>$O(1)$ *(Otherwise)* | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & $> 16$)*<br>$O(1)$ *(Otherwise)* | **Tie** |
+| **`size()`**                                             |                                   $O(1)$                                    |                                   $O(1)$                                    | **Tie** |
+| **`spliterator()`**                                      |                            $O(1)$ *(Auxiliary)*                             |                            $O(1)$ *(Auxiliary)*                             | **Tie** |
+| **`toArray()`**                                          |                                   $O(N)$                                    |                                   $O(N)$                                    | **Tie** |
+| **`toArray(T[] a)`**                                     |                                   $O(N)$                                    |                                   $O(N)$                                    | **Tie** |
+| **`toString()`**                                         |                                   $O(N)$                                    |                                   $O(N)$                                    | **Tie** |
 
 ### Asymptotic Variables & Parameters
 
 - **$N$**: The number of elements currently stored in the set (i.e., `size()`).
 - **$M$**: The number of elements contained in the target collection passed as an argument to bulk operations (e.g., `addAll`, `containsAll`, `removeAll`, `retainAll`).
 - **$C$**: The current capacity (size) of the internal hash table backing array (the number of buckets).
+
+### V3 vs JDK HashSet
+
+| Operation                        |   10K   |   20K   |   30K   |   40K   |   50K   |   60K   |   70K    |   80K    |   90K    |   100K   | Geometric Mean | Winner |
+|:---------------------------------|:-------:|:-------:|:-------:|:-------:|:-------:|:-------:|:--------:|:--------:|:--------:|:--------:|:--------------:|:------:|
+| `new Set()`                      |  2.25x  |  2.24x  |  2.25x  |  2.24x  |  2.26x  |  2.31x  |  2.26x   |  2.30x   |  2.27x   |  2.29x   |     2.27x      |   V3   |
+| `new Set(capacity)`              |  1.86x  |  1.85x  |  1.86x  |  1.85x  |  1.87x  |  1.82x  |  1.82x   |  1.80x   |  1.83x   |  1.85x   |     1.84x      |   V3   |
+| `new Set(capacity, loadFactor)`  |  1.85x  |  1.85x  |  1.85x  |  1.85x  |  1.85x  |  1.86x  |  1.86x   |  1.85x   |  1.86x   |  1.85x   |     1.85x      |   V3   |
+| `new Set(collection)`            |  1.58x  |  1.52x  |  1.49x  |  1.49x  |  1.31x  |  1.34x  |  1.30x   |  1.34x   |  1.31x   |  1.29x   |     1.39x      |   V3   |
+| `add(E)`                         |  1.40x  |  1.41x  |  1.39x  |  1.43x  | 1.04x≈  | 1.03x≈  |  1.05x≈  |  1.08x≈  |  1.09x   |  1.08x≈  |     1.19x      |   V3   |
+| `addAll(collection)`             |  1.92x  |  1.92x  |  1.98x  |  1.83x  |  1.53x  |  1.52x  |  1.48x   |  1.49x   |  1.51x   |  1.65x   |     1.67x      |   V3   |
+| `clear()`                        |  1.01x  | 1.00x≈  |  1.01x  |  0.99x  |  1.03x  |  1.05x  |  1.05x   |  1.19x≈  |  1.87x   |  0.94x≈  |     1.09x      |   V3   |
+| `clone()`                        |  1.75x  |  1.77x  |  1.73x  |  1.74x  |  1.32x  |  1.32x  |  1.34x   |  1.33x   |  1.36x   |  1.29x   |     1.48x      |   V3   |
+| `contains(collisionBucket)`      |  0.56x  |  0.59x  |  0.60x  |  0.58x  |  0.64x  |  0.53x  |  0.54x   |  0.55x   |  0.63x   |  0.55x   |     0.58x      |  JDK   |
+| `contains(hit)`                  |  1.16x  |  1.08x  |  1.11x  |  1.16x  |  1.20x  |  1.10x  |  1.11x   |  1.06x   |  1.14x   |  1.13x   |     1.13x      |   V3   |
+| `contains(miss)`                 |  1.13x  |  1.28x  |  1.41x  |  1.27x  |  1.28x  |  1.27x  |  1.30x   |  1.25x   |  1.20x   |  1.28x   |     1.26x      |   V3   |
+| `contains(null)`                 |  1.54x  |  1.57x  |  1.56x  |  1.56x  |  1.57x  |  1.57x  |  1.58x   |  1.56x   |  1.58x   |  1.52x   |     1.56x      |   V3   |
+| `contains(treeBinComparable)`    |  0.64x  |  0.67x  | 0.82x≈  |  0.63x  | 0.85x≈  |  1.65x  |  1.02x≈  |  1.17x≈  |  0.44x   |  0.42x   |     0.77x      |  JDK   |
+| `contains(treeBinNonComparable)` |  0.59x  |  0.68x  |  0.73x  |  0.71x  |  0.65x  |  0.64x  |  0.59x   |  0.62x   |  0.62x   |  0.62x   |     0.64x      |  JDK   |
+| `containsAll(collection)`        |  0.91x  |  0.97x  |  0.97x  |  1.03x  | 1.00x≈  |  0.98x  |  0.98x   |  0.99x   |  1.00x≈  |  1.01x≈  |     0.98x      |  Tie   |
+| `edge(bulk/equalsBranches)`      |  1.73x  |  2.25x  |  2.06x  |  1.85x  |  1.96x  |  2.27x  |  2.27x   |  2.15x   |  2.13x   |  2.23x   |     2.08x      |   V3   |
+| `edge(constructor/bounds)`       |  1.03x  |  1.04x  |  1.03x  |  1.06x  |  1.07x  |  1.08x  |  1.08x   |  1.08x   |  1.84x   |  1.83x   |     1.18x      |   V3   |
+| `edge(iter/toArraySizing)`       |  1.00x  | 1.00x≈  | 1.00x≈  | 1.00x≈  | 1.00x≈  | 1.00x≈  |  1.00x≈  |  1.00x≈  |  1.00x≈  |  1.00x≈  |     1.00x      |  Tie   |
+| `edge(nulls/nullArgs)`           |  3.61x  |  2.11x  |  2.01x  |  2.01x  |  2.01x  |  2.00x  |  2.14x   |  2.13x   |  2.09x   |  2.10x   |     2.18x      |   V3   |
+| `edge(unlink/bucketChains)`      |  0.72x  |  0.84x  |  0.76x  |  0.65x  |  0.61x  |  0.62x  |  0.70x   |  0.62x   |  0.69x   |  0.67x   |     0.68x      |  JDK   |
+| `equals(other)`                  |  1.16x  |  1.19x  |  1.27x  |  1.31x  |  1.31x  |  1.31x  |  1.32x   |  1.31x   |  1.31x   |  1.32x   |     1.28x      |   V3   |
+| `hashCode()`                     |  1.08x  |  1.08x  |  1.10x  |  1.08x  |  1.09x  |  1.08x  |  1.08x   |  1.09x   |  1.08x   |  1.11x   |     1.09x      |   V3   |
+| `isEmpty()`                      |  1.19x  |  1.20x  |  1.19x  |  1.19x  |  1.20x  |  1.19x  |  1.21x   |  1.20x   |  1.20x   |  1.19x   |     1.20x      |   V3   |
+| `iter.removeAll()`               |  1.19x  |  1.29x  |  1.25x  |  1.27x  |  1.27x  |  1.27x  |  1.28x   |  1.34x   |  1.54x   |  1.30x   |     1.30x      |   V3   |
+| `iterator()`                     |  0.97x  |  0.97x  |  0.98x  |  0.98x  |  0.99x  |  0.99x  |  0.99x   |  0.99x   |  1.01x≈  |  1.02x   |     0.99x      |  Tie   |
+| `remove + add(collisionBucket)`  |  0.43x  |  0.43x  |  0.48x  |  0.46x  |  0.45x  |  0.46x  |  0.42x   |  0.44x   |  0.47x   |  0.43x   |     0.45x      |  JDK   |
+| `remove + add(fresh)`            | 1.01x≈  | 1.09x≈  |  1.19x  | 1.19x≈  |  1.63x  |  1.90x  |  1.93x   |  2.05x   |  1.54x≈  |  1.59x   |     1.47x      |   V3   |
+| `remove + add(key)`              |  1.22x  |  1.19x  |  1.20x  |  1.18x  |  1.19x  |  1.14x  |  1.16x   |  1.16x   |  1.25x   |  1.22x   |     1.19x      |   V3   |
+| `remove + add(null)`             |  1.38x  |  1.41x  |  1.39x  |  1.39x  |  1.43x  |  1.40x  |  1.29x   |  1.40x   |  1.42x   |  1.40x   |     1.39x      |   V3   |
+| `remove(hit)`                    |  1.24x  |  1.18x  |  1.21x  |  1.24x  |  1.16x  |  1.15x  |  1.15x   |  0.95x≈  |  1.17x   |  1.27x   |     1.17x      |   V3   |
+| `remove(miss)`                   |  1.18x  |  1.15x  |  1.11x  |  1.18x  |  1.14x  |  1.10x  |  1.15x   |  1.13x   |  1.11x   |  1.14x   |     1.14x      |   V3   |
+| `removeAll(equalList)`           | 227.88x | 521.54x | 639.90x | 848.45x | 749.86x | 968.73x | 1061.52x | 1274.53x | 1349.09x | 1603.43x |    819.84x     |   V3   |
+| `removeAll(largerSet)`           |  1.40x  |  1.39x  |  1.42x  |  1.46x  |  1.42x  |  1.44x  |  1.44x   |  1.42x   |  1.42x   |  1.44x   |     1.43x      |   V3   |
+| `removeAll(smallList)`           |  0.25x  |  0.23x  |  0.24x  |  0.24x  |  0.23x  |  0.22x  |  0.23x   |  0.23x   |  0.24x   |  0.22x   |     0.23x      |  JDK   |
+| `removeIf(predicate)`            |  1.49x  |  1.50x  |  1.58x  |  1.61x  |  1.52x  |  1.55x  |  1.50x   |  1.49x   |  1.52x   |  1.53x   |     1.53x      |   V3   |
+| `retainAll(HashSet)`             |  0.93x  |  0.89x  | 1.04x≈  |  0.96x  | 1.03x≈  | 0.99x≈  |  1.01x≈  |  1.01x≈  |  1.02x   |  1.02x≈  |     0.99x      |  Tie   |
+| `retainAll(list)`                | 274.61x | 428.55x | 650.23x | 750.15x | 774.15x | 939.13x | 1124.48x | 1188.74x | 1260.17x | 1278.45x |    785.89x     |   V3   |
+| `retainAll(ownSet)`              |  1.44x  |  1.44x  |  1.47x  |  1.47x  |  1.40x  |  1.42x  |  1.40x   |  1.39x   |  1.40x   |  1.41x   |     1.42x      |   V3   |
+| `retainAll(TreeSet)`             |  1.02x  |  1.02x  |  1.03x  |  1.04x  |  1.04x  |  1.04x  |  1.03x   |  1.04x   |  1.04x   |  1.05x   |     1.03x      |  Tie   |
+| `size()`                         |  1.18x  |  1.19x  |  1.17x  |  1.18x  |  1.17x  |  1.19x  |  1.19x   |  1.20x   |  1.19x   |  1.21x   |     1.19x      |   V3   |
+| `spliterator()`                  |  1.01x  | 0.96x≈  | 0.90x≈  |  0.90x  |  0.89x  |  0.92x  |  0.94x≈  |  0.97x≈  |  1.00x≈  |  1.04x   |     0.95x      |  Tie   |
+| `toArray()`                      |  1.19x  |  1.21x  |  1.13x  |  1.08x  |  1.02x  |  1.03x  |  1.00x≈  |  0.97x≈  |  1.07x   |  1.12x   |     1.08x      |   V3   |
+| `toArray(T[])`                   |  1.15x  |  1.12x  | 1.03x≈  | 1.06x≈  |  1.07x  |  1.07x  |  1.01x≈  |  1.09x   |  1.07x   |  1.03x   |     1.07x      |   V3   |
+| `toString()`                     |  1.40x  |  1.46x  |  1.35x  |  1.36x  |  1.26x  |  1.17x  |  1.20x   |  1.16x   |  1.25x   |  1.21x   |     1.28x      |   V3   |
+| `treeifyBinOnAdd()`              |  0.68x  |  0.68x  |  0.67x  |  0.68x  |  0.68x  |  0.67x  |  0.68x   |  0.68x   |  0.68x   |  0.67x   |     0.68x      |  JDK   |
+| `untreeifyOnRemove()`            |  0.83x  |  0.83x  |  0.83x  |  0.83x  |  0.84x  |  0.89x  |  0.86x   |  0.84x   |  0.85x   |  0.85x   |     0.84x      |  JDK   |

@@ -165,7 +165,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
      * Removes all elements from this set. The set will be empty after this call returns.
      */
     public void clear() {
-        if(size == 0)
+        if (size == 0)
             return;
         size = 0;
         modCount++;
@@ -452,7 +452,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
 
     private boolean addTreeNode(final E e, final TreeNode<E> treeFirst, final Node<E>[] tab, final int h, final int index) {
         TreeNode<E> existing = treeFirst.putTreeVal(tab, h, e);
-        if(existing != null)
+        if (existing != null)
             return false;
         TreeNode<E> root = (tab[index] instanceof TreeNode<?> currentRoot) ? (TreeNode<E>) currentRoot : treeFirst;
         TreeNode<E> inserted = (TreeNode<E>) root.getTreeNode(h, e);
@@ -512,7 +512,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         int h = hash(o);
         int index = (tab.length - 1) & h;
         Node<E> first = tab[index];
-        if(first == null)
+        if (first == null)
             return null;
         if (first instanceof TreeNode<E> treeFirst)
             return (Node<E>) treeFirst.getTreeNode(h, o);
@@ -528,7 +528,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
     }
 
     private void linkTail(final Node<E> node) {
-        if(head == null)
+        if (head == null)
             head = node;
         else {
             tail.after = node;
