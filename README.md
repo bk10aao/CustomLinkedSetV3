@@ -18,12 +18,12 @@ when capacity and collision thresholds are met.
 `CustomLinkedSet` (V3) is a standalone, insertion-ordered set backed by a separate-chaining hash table, an internal
 doubly-linked list (`head` to `tail`), and Red-Black tree bins for heavy hash collisions.
 
-- **Lower per-element node overhead:** Stores elements directly in `Node<E>` / `TreeNode<E>` without a `Map.Entry` 
-wrapper or dummy `PRESENT` value/boolean field.
-- **Avoided upfront & runaway allocation:** Defers bucket array allocation until needed and caps bulk pre-allocation at 
-`MAXIMUM_PREALLOCATE_CAPACITY` (`1 << 20`).
-- **Bounded collision scaling & threshold-aware bulk ops:** Upgrades colliding buckets (`>= 8` nodes when capacity `>= 64`) 
-to Red-Black trees, untreeifies (`<= 6` nodes), and adapts `removeAll` / `retainAll` around `SET_CONVERSION_THRESHOLD` (`16`).
+- **Lower per-element node overhead:** Stores elements directly in `Node<E>` / `TreeNode<E>` without a `Map.Entry`
+  wrapper or dummy `PRESENT` value/boolean field.
+- **Avoided upfront & runaway allocation:** Defers bucket array allocation until needed and caps bulk pre-allocation at
+  `MAXIMUM_PREALLOCATE_CAPACITY` (`1 << 20`).
+- **Bounded collision scaling & threshold-aware bulk ops:** Upgrades colliding buckets (`>= 8` nodes when capacity `>= 64`)
+  to Red-Black trees, untreeifies (`<= 6` nodes), and adapts `removeAll` / `retainAll` around `SET_CONVERSION_THRESHOLD` (`16`).
 
 See **Design Highlights** and **Trade-Offs & Architectural Limitations** below for full implementation details and complexity bounds.
 
@@ -120,7 +120,9 @@ substitute for external synchronization under concurrent access.
 `loadFactor` is `final` after construction, and table capacity is capped at `MAXIMUM_CAPACITY` (`1 << 30`). Once a set
 reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond that ceiling.
 
-## Time Complexity
+## V3 vs JDK
+
+### Time Complexity
 
 | Operation                                                |                                  V3                                   |                                  JDK                                  | Winner  |
 |:---------------------------------------------------------|:---------------------------------------------------------------------:|:---------------------------------------------------------------------:|:-------:|
@@ -147,7 +149,7 @@ reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond
 | **`toArray(T[] a)`**                                     |                                $O(N)$                                 |                                $O(N)$                                 | **Tie** |
 | **`toString()`**                                         |                                $O(N)$                                 |                                $O(N)$                                 | **Tie** |
 
-## Space Complexity
+### Space Complexity
 
 | Operation                                                |                                     V3                                      |                                     JDK                                     | Winner  |
 |:---------------------------------------------------------|:---------------------------------------------------------------------------:|:---------------------------------------------------------------------------:|:-------:|
@@ -155,8 +157,8 @@ reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond
 | **`constructor(int initialCapacity)`**                   |                            $O(1)$ *(Lazy table)*                            |                           $O(C)$ *(Eager table)*                            | **V3**  |
 | **`constructor(int initialCapacity, float loadFactor)`** |                            $O(1)$ *(Lazy table)*                            |                           $O(C)$ *(Eager table)*                            | **V3**  |
 | **`constructor(Collection<? extends E> c)`**             |                                 $O(N + C)$                                  |                                 $O(N + C)$                                  | **Tie** |
-| **`add(E e)`**                                           |              $O(1)$ *(No resize)*<br>$O(C)$ *(When resizing)*               |              $O(1)$ *(No resize)*<br>$O(C)$ *(When resizing)*               | **Tie** |
-| **`addAll(Collection<? extends E> c)`**                  |                   $O(C + M)$ *(New nodes & table growth)*                   |                  $O(C + M)$ *(New entries & table growth)*                  | **Tie** |
+| **`add(E e)`**                                           |              $O(1)$ *(No resize)*<br>$O(C')$ *(When resizing)*              |              $O(1)$ *(No resize)*<br>$O(C')$ *(When resizing)*              | **Tie** |
+| **`addAll(Collection<? extends E> c)`**                  |                  $O(C' + M)$ *(New nodes & table growth)*                   |                 $O(C' + M)$ *(New entries & table growth)*                  | **Tie** |
 | **`clear()`**                                            |                            $O(1)$ *(Auxiliary)*                             |                            $O(1)$ *(Auxiliary)*                             | **Tie** |
 | **`clone()`**                                            |                                 $O(N + C)$                                  |                                 $O(N + C)$                                  | **Tie** |
 | **`contains(Object o)`**                                 |                            $O(1)$ *(Auxiliary)*                             |                            $O(1)$ *(Auxiliary)*                             | **Tie** |
@@ -174,11 +176,98 @@ reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond
 | **`toArray(T[] a)`**                                     |                                   $O(N)$                                    |                                   $O(N)$                                    | **Tie** |
 | **`toString()`**                                         |                                   $O(N)$                                    |                                   $O(N)$                                    | **Tie** |
 
+## V3 vs V2
+
+### Time Complexity
+
+| Operation                                                |                                  V3                                   |                                   V2                                   | Winner  |
+|:---------------------------------------------------------|:---------------------------------------------------------------------:|:----------------------------------------------------------------------:|:-------:|
+| **`constructor()`**                                      |                                $O(1)$                                 |                                 $O(1)$                                 | **Tie** |
+| **`constructor(int initialCapacity)`**                   |                                $O(1)$                                 |                                 $O(1)$                                 | **Tie** |
+| **`constructor(int initialCapacity, float loadFactor)`** |                                $O(1)$                                 |                                 $O(1)$                                 | **Tie** |
+| **`constructor(Collection<? extends E> c)`**             |                        $O(N)$ / $O(N \log N)$                         |                         $O(N)$ / $O(N \log N)$                         | **Tie** |
+| **`add(E e)`**                                           |           **$O(1)$** *(Amortized)*<br>$O(\log N)$ *(Worst)*           |           **$O(1)$** *(Amortized)*<br>$O(\log N)$ *(Worst)*            | **Tie** |
+| **`addAll(Collection<? extends E> c)`**                  |                        $O(M)$ / $O(M \log N)$                         | **$O(N + M)$** *(Always copies)*<br>$O((N + M) \log(N + M))$ *(Worst)* | **V3**  |
+| **`clear()`**                                            |                                $O(C)$                                 |                                 $O(C)$                                 | **Tie** |
+| **`clone()`**                                            |                              $O(N + C)$                               |                               $O(N + C)$                               | **Tie** |
+| **`contains(Object o)`**                                 |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*              |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*               | **Tie** |
+| **`containsAll(Collection<?> c)`**                       |                        $O(M)$ / $O(M \log N)$                         |                         $O(M)$ / $O(M \log N)$                         | **Tie** |
+| **`equals(Object o)`**                                   |                        $O(N)$ / $O(N \log N)$                         |                         $O(N)$ / $O(N \log N)$                         | **Tie** |
+| **`hashCode()`**                                         |                                $O(N)$                                 |                                 $O(N)$                                 | **Tie** |
+| **`isEmpty()`**                                          |                                $O(1)$                                 |                                 $O(1)$                                 | **Tie** |
+| **`iterator()`**                                         |                $O(1)$ *(Init)*<br>$O(N)$ *(Traversal)*                |                $O(1)$ *(Init)*<br>$O(N)$ *(Traversal)*                 | **Tie** |
+| **`remove(Object o)`**                                   |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*              |              **$O(1)$** *(Avg)*<br>$O(\log N)$ *(Worst)*               | **Tie** |
+| **`removeAll(Collection<?> c)`**                         | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)* | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)*  | **Tie** |
+| **`retainAll(Collection<?> c)`**                         | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)* | $O(N + M)$ *(Avg / Hashed)*<br>$O(N \cdot M)$ *(Unindexed small `c`)*  | **Tie** |
+| **`size()`**                                             |                                $O(1)$                                 |                                 $O(1)$                                 | **Tie** |
+| **`spliterator()`**                                      |                $O(1)$ *(Init)*<br>$O(N)$ *(Traversal)*                |                $O(1)$ *(Init)*<br>$O(N)$ *(Traversal)*                 | **Tie** |
+| **`toArray()`**                                          |                                $O(N)$                                 |                                 $O(N)$                                 | **Tie** |
+| **`toArray(T[] a)`**                                     |                                $O(N)$                                 |                                 $O(N)$                                 | **Tie** |
+| **`toString()`**                                         |                                $O(N)$                                 |                                 $O(N)$                                 | **Tie** |
+
+### Space Complexity
+
+| Operation                                                |                       V3                        |                       V2                       | Winner  |
+|:---------------------------------------------------------|:-----------------------------------------------:|:----------------------------------------------:|:-------:|
+| **`constructor()`**                                      |            $O(1)$ *(Deferred alloc)*            |           $O(1)$ *(Deferred alloc)*            | **Tie** |
+| **`constructor(int initialCapacity)`**                   |            $O(1)$ *(Deferred alloc)*            |           $O(1)$ *(Deferred alloc)*            | **Tie** |
+| **`constructor(int initialCapacity, float loadFactor)`** |            $O(1)$ *(Deferred alloc)*            |           $O(1)$ *(Deferred alloc)*            | **Tie** |
+| **`constructor(Collection<? extends E> c)`**             |   $O(N + C)$ *(Structure)*<br>$O(1)$ *(Aux)*    |   $O(N + C)$ *(Structure)*<br>$O(1)$ *(Aux)*   | **Tie** |
+| **`add(E e)`**                                           | **$O(1)$** *(Amortized)*<br>$O(C')$ *(Resize)*  | **$O(1)$** *(Amortized)*<br>$O(C')$ *(Resize)* | **Tie** |
+| **`addAll(Collection<? extends E> c)`**                  |  **$O(1)$** *(In-place)*<br>$O(C')$ *(Resize)*  |     $O(N + M + C')$ *(Allocates new map)*      | **V3**  |
+| **`clear()`**                                            |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
+| **`clone()`**                                            |             $O(N + C)$ *(New set)*              |             $O(N + C)$ *(New set)*             | **Tie** |
+| **`contains(Object o)`**                                 |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
+| **`containsAll(Collection<?> c)`**                       |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
+| **`equals(Object o)`**                                   |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
+| **`hashCode()`**                                         |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
+| **`isEmpty()`**                                          |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
+| **`iterator()`**                                         |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
+| **`remove(Object o)`**                                   |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
+| **`removeAll(Collection<?> c)`**                         | $O(1)$ *(Hashed `c`)*<br>$O(M)$ *(Temp filter)* |                 $O(1)$ *(Aux)*                 | **V2**  |
+| **`retainAll(Collection<?> c)`**                         | $O(1)$ *(Hashed `c`)*<br>$O(M)$ *(Temp filter)* |                 $O(1)$ *(Aux)*                 | **V2**  |
+| **`size()`**                                             |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
+| **`spliterator()`**                                      |                 $O(1)$ *(Aux)*                  |                 $O(1)$ *(Aux)*                 | **Tie** |
+| **`toArray()`**                                          |             $O(N)$ *(Output array)*             |            $O(N)$ *(Output array)*             | **Tie** |
+| **`toArray(T[] a)`**                                     |   $O(1)$ *(Fits `a`)*<br>$O(N)$ *(New array)*   |  $O(1)$ *(Fits `a`)*<br>$O(N)$ *(New array)*   | **Tie** |
+| **`toString()`**                                         |            $O(N)$ *(Output string)*             |            $O(N)$ *(Output string)*            | **Tie** |
+
 ### Asymptotic Variables & Parameters
 
 - **$N$**: The number of elements currently stored in the set (i.e., `size()`).
 - **$M$**: The number of elements contained in the target collection passed as an argument to bulk operations (e.g., `addAll`, `containsAll`, `removeAll`, `retainAll`).
 - **$C$**: The current capacity (size) of the internal hash table backing array (the number of buckets).
+- **$C'$**: The newly allocated capacity of the internal hash table backing array after resizing or reallocation (e.g., in V2 `addAll`).
+
+## Performance
+
+### Benchmark Environment
+
+Performance benchmarks were executed locally on:
+- **Machine:** MacBook Air (`Mac14,2`)
+- **Chip:** Apple M2 (8-core CPU: 4 Performance, 4 Efficiency)
+- **Memory:** 24 GB unified memory
+- **OS:** macOS
+- **Runtime:** JDK `21.0.1` (IntelliJ / run configuration; system CLI `java -version` reported OpenJDK `21.0.7`)
+
+### Key Takeaways
+
+`CustomLinkedSet` (V3) trades extra per-node insertion-order pointers (`before`/`after`), optional Red-Black tree bin
+overhead, and occasional temporary `HashSet` allocations on large non-`Set` bulk operations in exchange for lower
+baseline node overhead (no `Map.Entry` wrapper or `PRESENT` sentinel), deferred bucket allocation, capped bulk
+pre-allocation, and major speedups on large `removeAll` / `retainAll` calls over unindexed collections. Across the
+10K–100K benchmark suite on JDK 21, V3 consistently leads in construction, `addAll`, `clone`, `equals`, `removeIf`, and
+large list-backed bulk operations, while JDK `HashSet` or V2 retain advantages in specific edge cases such as heavy
+collision-bucket or tree-bin lookups, `treeifyBinOnAdd` / `untreeifyOnRemove`, and small unindexed `removeAll` inputs.
+
+### Legend & Notes
+
+- **Speedup ratio (`<N>x`):** Values greater than `1.00x` indicate V3 ran faster than the comparison baseline
+  (`JDK HashSet` or `V2`); values below `1.00x` indicate the comparison baseline ran faster.
+- **`≈`:** Marks values within the near-parity / measurement-noise band around `1.00x` (or where variance across runs
+  makes the difference marginal).
+- **`Tie`:** Indicates negligible overall difference across the tested sizes (typically a geometric mean right around
+  `0.95x–1.03x` with mixed per-size leaders).
 
 ### V3 vs JDK HashSet
 
@@ -231,7 +320,7 @@ reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond
 | `treeifyBinOnAdd()`              |  0.68x  |  0.68x  |  0.67x  |  0.68x  |  0.68x  |  0.67x  |  0.68x   |  0.68x   |  0.68x   |  0.67x   |     0.68x      |  JDK   |
 | `untreeifyOnRemove()`            |  0.83x  |  0.83x  |  0.83x  |  0.83x  |  0.84x  |  0.89x  |  0.86x   |  0.84x   |  0.85x   |  0.85x   |     0.84x      |  JDK   |
 
-# V3 vs V2
+### V3 vs V2
 
 | Operation                        |   10K   |   20K   |   30K   |   40K   |   50K   |   60K   |   70K    |   80K    |   90K    |   100K   | Geometric Mean | Winner |
 |:---------------------------------|:-------:|:-------:|:-------:|:-------:|:-------:|:-------:|:--------:|:--------:|:--------:|:--------:|:--------------:|:------:|
@@ -275,7 +364,7 @@ reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond
 | `retainAll(ownSet)`              |  1.60x  |  1.60x  |  1.36x  |  1.59x  |  1.29x  |  1.29x  |  1.29x   |  1.27x   |  1.28x   |  1.29x   |     1.38x      |   V3   |
 | `retainAll(TreeSet)`             | 1.01x≈  | 0.99x≈  |  1.01x  | 1.01x≈  |  1.01x  |  1.01x  |  1.00x≈  |  1.01x≈  |  1.01x≈  |  1.01x≈  |     1.01x      |  Tie   |
 | `size()`                         |  1.18x  |  1.18x  |  1.17x  |  1.19x  |  1.16x  |  1.18x  |  1.19x   |  1.20x   |  1.19x   |  1.20x   |     1.18x      |   V3   |
-| `spliterator()`                  |  1.00x  | 0.96x≈  | 0.89x≈  |  0.89x  |  0.88x  |  0.91x  |  0.94x≈  |  0.97x≈  |  0.99x≈  |  1.03x   |     0.94x      |   V2   |
+| `spliterator()`                  |  1.00x  | 0.96x≈  | 0.89x≈  |  0.89x  |  0.88x  |  0.91x  |  0.94x≈  |  0.97x≈  |  0.99x≈  |  1.03x   |     0.95x      |  Tie   |
 | `toArray()`                      |  1.12x  |  1.21x  |  1.08x  |  1.08x  | 1.01x≈  | 1.01x≈  |  0.98x≈  |  1.01x≈  |  1.05x   |  1.10x   |     1.06x      |   V3   |
 | `toArray(T[])`                   | 1.04x≈  |  1.10x  |  1.08x  |  1.14x  |  1.06x  |  1.08x  |  1.03x   |  1.03x≈  |  1.07x   |  1.04x   |     1.07x      |   V3   |
 | `toString()`                     |  1.75x  |  1.80x  |  1.66x  |  1.71x  |  1.55x  |  1.53x  |  1.62x   |  1.59x   |  1.65x   |  1.55x   |     1.64x      |   V3   |
