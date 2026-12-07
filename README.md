@@ -55,7 +55,7 @@ See **Design Highlights** and **Trade-Offs & Architectural Limitations** below f
 
 ## Design Highlights
 
-### 1. Direct `Node<E>` Storage Without `Map.Entry` or a `PRESENT` Sentinel/Boolean
+#### 1. Direct `Node<E>` Storage Without `Map.Entry` or a `PRESENT` Sentinel/Boolean
 Unlike map-backed sets that wrap keys in `Map.Entry` objects alongside a dummy `PRESENT` value or boolean flag,
 `CustomLinkedSet` stores elements directly in its own `Node<E>` (`hash`, `element`, `next`, `before`, and `after`),
 upgrading to `TreeNode<E>` only for treeified buckets. Dropping a `PRESENT` reference saves 4 bytes per node under
@@ -63,7 +63,7 @@ compressed OOPs (or 1 byte for a `boolean` flag)—and up to 8 bytes total per n
 8-byte alignment boundary (e.g., shrinking a 32-byte padded node to 24 bytes), saving $4N$ to $8N$ bytes across $N$
 entries alongside avoiding extra wrapper/entry overhead.
 
-### 2. Red-Black Tree Bucket Fallback & Untreeification
+#### 2. Red-Black Tree Bucket Fallback & Untreeification
 When a new insertion into a non-tree bucket passes `binCount >= TREEIFY_THRESHOLD - 1` (`TREEIFY_THRESHOLD = 8`,
 i.e., once the bin reaches 8 nodes):
 - If the backing table is `null` or smaller than `MIN_TREEIFY_CAPACITY` (`64`), the set resizes instead of treeifying.
@@ -75,31 +75,31 @@ i.e., once the bin reaches 8 nodes):
 - When deletions (`removeTreeNode`) or table splits (`split`) reduce a bin to `UNTREEIFY_THRESHOLD` (`6`) or fewer nodes
   (or leave the tree without sufficient depth), it converts back (`untreeify`) to plain singly-linked `Node<E>` entries.
 
-### 3. Lazy Backing Table Allocation
+#### 3. Lazy Backing Table Allocation
 Constructors record `INITIAL_TABLE_CAPACITY`, `loadFactor`, and `threshold` without allocating the `Node<E>[]` array
 upfront. The bucket array is allocated on first insertion via `add(E)` (or when `ensureCapacity` expands capacity during
 a non-empty `addAll`), avoiding wasted allocation for empty or lazily populated sets.
 
-### 4. Bounded Pre-Sizing on Bulk Insertion
+#### 4. Bounded Pre-Sizing on Bulk Insertion
 `CustomLinkedSet(Collection)` and `addAll(Collection)` estimate and pre-size capacity using `capacityFor` and
 `ensureCapacity` (`tableSizeFor` scaled by `loadFactor` and clamped to `MAXIMUM_CAPACITY`), reducing intermediate
 resizes during bulk loads. Upfront pre-allocation in `addAll` and `ensureCapacity` is capped at
 `MAXIMUM_PREALLOCATE_CAPACITY` (`1 << 20`) to guard against excessive allocation from inflated collection sizes.
 
-### 5. Threshold-Aware `removeAll` and `retainAll`
+#### 5. Threshold-Aware `removeAll` and `retainAll`
 For non-`Set` arguments larger than `SET_CONVERSION_THRESHOLD` (`16`), `removeAll` and `retainAll` wrap the argument in
 a temporary `HashSet` (`lookup`), avoiding repeated linear scans on large collections while skipping `HashSet` allocation
 for small collections (`<= 16` elements). When given a `Set` argument with `c.size() < size()`, `removeAll` iterates
 directly over `c` and calls `remove(o)`.
 
-### 6. Predictable Insertion Order Alongside Treeified Bins
+#### 6. Predictable Insertion Order Alongside Treeified Bins
 `CustomLinkedSet` maintains global insertion order via `head`/`tail` and `before`/`after` pointers on `Node<E>`
 (including `TreeNode<E>`), independently of bucket chain (`next`/`previous`) and Red-Black tree (`parent`/`left`/`right`)
 links. Appending via `linkTail` and unlinking via `unlink` preserve encounter order, re-inserting an existing element
 leaves its iteration position unchanged, and `treeifyBin` re-wires `before`/`after` links onto the new `TreeNode<E>`
 instances.
 
-### 7. Proven Hash Table & Iterator Techniques (Parity, Not Advantage)
+#### 7. Proven Hash Table & Iterator Techniques (Parity, Not Advantage)
 The following design choices mirror standard JDK collection patterns for parity and predictability:
 
 - Power-of-two table capacity (`tableSizeFor`) and bitwise bucket masking `(table.length - 1) & h`
@@ -107,42 +107,42 @@ The following design choices mirror standard JDK collection patterns for parity 
 - Fail-fast `modCount` / `expectedModCount` checking in `iterator().next()` and `iterator().remove()`
 - `Spliterator` reporting `Spliterator.DISTINCT | Spliterator.ORDERED`
 
-### 8. Independent Implementation
+#### 8. Independent Implementation
 `CustomLinkedSet` does not wrap `java.util.HashMap` or `java.util.LinkedHashMap`, keeping its `Node<E>` and
 `TreeNode<E>` structures, lazy/capped allocation rules, treeification/untreeification logic, and doubly-linked list
 invariants self-contained.
 
 ## Trade-Offs & Architectural Limitations
 
-### 1. Temporary `HashSet` Allocation in Bulk Operations
+#### 1. Temporary `HashSet` Allocation in Bulk Operations
 When `removeAll` or `retainAll` receives a non-`Set` collection with more than `SET_CONVERSION_THRESHOLD` (`16`)
 elements, creating `new HashSet<>(c)` incurs short-lived heap allocation and hashing overhead on each call, which can
 increase young-generation GC pressure on repeated bulk operations.
 
-### 2. Tree Node & Collision Tie-Breaker Overhead
+#### 2. Tree Node & Collision Tie-Breaker Overhead
 `TreeNode<E>` adds Red-Black tree and bucket-chain fields (`previous`, `parent`, `left`, `right`, `isRed`) on top of
 `Node<E>`, and treeification/balancing/untreeification introduces extra pointer updates during heavy collisions.
 Additionally, colliding non-`Comparable` elements (or distinct `Comparable` elements that compare equal) fall back to
 `tieBreakOrder` (`Class.getName()` and `System.identityHashCode`), which has no total ordering guarantee across arbitrary
 hash collisions beyond tree structure invariants.
 
-### 3. Extra Doubly-Linked List Pointers per Node
+#### 3. Extra Doubly-Linked List Pointers per Node
 Every `Node<E>` carries `before` and `after` pointers in addition to `hash`, `element`, and `next` (plus object header
 overhead), increasing per-element memory footprint compared to an unordered set in exchange for $O(1)$ unlinking from
 the insertion-order sequence.
 
-### 4. Manual `clone()` Reconstruction
+#### 4. Manual `clone()` Reconstruction
 `clone()` performs a shallow copy via `super.clone()` and rebuilds the table, `head`/`tail` pointers, and `size` by
 iterating `this.head` and calling `add(node.element)`. Re-inserting in encounter order also re-evaluates resize and
 treeification thresholds on the clone, so any changes to `Node<E>`/`TreeNode<E>` fields or set invariants must stay
 aligned with `clone()`.
 
-### 5. Best-Effort Fail-Fast Semantics Only
+#### 5. Best-Effort Fail-Fast Semantics Only
 `modCount` detects structural modifications (`add`, `clear`, `remove`) made outside the iterator after creation, except
 for `Iterator.remove()`, which updates `expectedModCount = modCount`. Fail-fast behavior is best-effort and not a
 substitute for external synchronization under concurrent access.
 
-### 6. Fixed Load Factor and `MAXIMUM_CAPACITY` Ceiling
+#### 6. Fixed Load Factor and `MAXIMUM_CAPACITY` Ceiling
 `loadFactor` is `final` after construction, and table capacity is capped at `MAXIMUM_CAPACITY` (`1 << 30`). Once a set
 reaches `MAXIMUM_CAPACITY`, further growth cannot expand the bucket array beyond that ceiling.
 
