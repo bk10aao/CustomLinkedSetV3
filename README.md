@@ -8,6 +8,32 @@ doubly-linked list (`head` to `tail`) preserving insertion order, deferring buck
 bounding upfront pre-allocation in bulk operations, and upgrading colliding buckets to Red-Black trees (`TreeNode`)
 when capacity and collision thresholds are met.
 
+## Table of Contents
+
+- [Build and Test](#build-and-test)
+- [Performance Advantages & Architectural Optimizations](#performance-advantages--architectural-optimizations)
+- [Design Highlights](#design-highlights)
+- [Trade-Offs & Architectural Limitations](#trade-offs--architectural-limitations)
+- [Related Versions](#related-versions)
+- [Time Complexity](#time-complexity)
+- [Space Complexity](#space-complexity)
+- [Asymptotic Variables & Parameters](#asymptotic-variables--parameters)
+- [Performance](#performance)
+  - [Benchmark Environment](#benchmark-environment)
+  - [Key Takeaways](#key-takeaways)
+  - [Legend & Notes](#legend--notes)
+  - [V3 vs JDK HashSet](#v3-vs-jdk-hashset)
+    - [V3 vs V2](#v3-vs-v2)
+    - [V3 vs V1](#v3-vs-v1)
+- [Performance Charts](#performance-charts)
+  - [Heat Maps](#heat-maps)
+  - [Geometric](#geometric)
+  - [Grouped Graphs](#grouped-graphs)
+  - [V1 vs V2 vs V3 vs JDK](#v1-vs-v2-vs-v3-vs-jdk-performance)
+  - [V3 vs JDK](#v3-vs-jdk)
+  - [V3 vs V2](#v3-vs-v2)
+  - [V3 vs V1](#v3-vs-v1)
+
 ## Build and Test
 
 1. To build and test the project run command `./gradlew clean build`
@@ -177,9 +203,9 @@ All methods implemented are identical to those found in the Java [Set](https://d
 | **`retainAll(Collection<?> c)`**                         | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & > 16)*<br>$O(1)$ *(Otherwise)* | $O(M)$ *(Temp `HashSet` if `c` non-`Set` & > 16)*<br>$O(1)$ *(Otherwise)* | **Tie** |
 | **`size()`**                                             |                                  $O(1)$                                   |                                  $O(1)$                                   | **Tie** |
 | **`spliterator()`**                                      |                           $O(1)$ *(Auxiliary)*                            |                           $O(1)$ *(Auxiliary)*                            | **Tie** |
-| **`toArray()`**                                          |                                  $O(N)$                                   |                                  $O(N)$                                   | **Tie** |
-| **`toArray(T[] a)`**                                     |                                  $O(N)$                                   |                                  $O(N)$                                   | **Tie** |
-| **`toString()`**                                         |                                  $O(N)$                                   |                                  $O(N)$                                   | **Tie** |
+| **`toArray()`**                                          |                                  $O(1)$                                   |                                  $O(1)$                                   | **Tie** |
+| **`toArray(T[] a)`**                                     |                                  $O(1)$                                   |                                  $O(1)$                                   | **Tie** |
+| **`toString()`**                                         |                                  $O(1)$                                   |                                  $O(1)$                                   | **Tie** |
 
 ### Asymptotic Variables & Parameters
 
@@ -389,27 +415,26 @@ collision-bucket or tree-bin lookups, `treeifyBinOnAdd` / `untreeifyOnRemove`, a
 ![V3 vs JDK Grid](PerformanceTesting/V3_JDK/grid.png)
 
 ### V3 vs V2 Grid
-![V3 vs V2 Grid](PerformanceTesting/V3_JDK/grid.png)
+![V3 vs V2 Grid](PerformanceTesting/V3_V2/grid.png)
 
-### V3 vs V2 Grid
+### V3 vs V1 Grid
 ![V3 vs V1 Grid](PerformanceTesting/V3_V1/grid.png)
 
 ### V1 vs V2 vs V3 vs JDK Performance
 
-![constructor() — V1 vs V2 vs V3 vs V2 Performance](PerformanceTesting/JDK_V3_V2_V1/constructor.png)
+![constructor() — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/constructor.png)
 ![constructor(capacity) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/constructorCapacity.png)
 ![constructor(capacity, loadFactor) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/constructorCapacityLoadFactor.png)
 ![constructor(collection) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/constructorCollection.png)
-![add(E) — V1 vs V2 vs V3 vs V2 Performance](PerformanceTesting/JDK_V3_V2_V1/add.png)
+![add(E) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/add.png)
 ![add(treeify) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/treeifyBinOnAdd.png)
-![addAll(E) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/addAll.png)
-![clear(clear) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/clear.png)
+![addAll(Collection) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/addAll.png)
+![clear() — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/clear.png)
 ![clone() — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/clone.png)
 ![contains(collision) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/containsCollision.png)
 ![contains(hit) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/containsHit.png)
 ![contains(miss) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/containsMiss.png)
 ![contains(null) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/containsNull.png)
-![contains(hit) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/containsHit.png)
 ![contains(TreeComparable) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/containsTreeComp.png)
 ![contains(TreeNonComparable) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/containsTreeNonComp.png)
 ![containsAll(Collection) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/containsAll.png)
@@ -429,8 +454,8 @@ collision-bucket or tree-bin lookups, `treeifyBinOnAdd` / `untreeifyOnRemove`, a
 ![removeAll(LargerSet) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/removeAllLargerSet.png)
 ![removeAll(SmallList) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/removeAllSmallList.png)
 ![remove readd collision — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/removeAndReaddCollision.png)
-![remove readd Fresh— V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/removeAndReaddFresh.png)
-![remove readd— V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/removeAndReadd.png)
+![remove readd Fresh — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/removeAndReaddFresh.png)
+![remove readd — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/removeAndReadd.png)
 ![removeIf(predicate) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/removeIf.png)
 ![retainAll(HashSet) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/retainAllHashSet.png)
 ![retainAll(List) — V1 vs V2 vs V3 vs JDK Performance](PerformanceTesting/JDK_V3_V2_V1/retainAllList.png)
@@ -443,20 +468,22 @@ collision-bucket or tree-bin lookups, `treeifyBinOnAdd` / `untreeifyOnRemove`, a
 
 ### V3 vs JDK
 
+<details>
+<summary>Click to expand V3 vs JDK Performance charts (43 charts)</summary>
+
 ![constructor() — V3 vs JDK Performance](PerformanceTesting/V3_JDK/constructor.png)
 ![constructor(capacity) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/constructorCapacity.png)
 ![constructor(capacity, loadFactor) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/constructorCapacityLoadFactor.png)
 ![constructor(collection) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/constructorCollection.png)
 ![add(E) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/add.png)
 ![add(treeify) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/treeifyBinOnAdd.png)
-![addAll(E) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/addAll.png)
-![clear(clear) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/clear.png)
+![addAll(Collection) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/addAll.png)
+![clear() — V3 vs JDK Performance](PerformanceTesting/V3_JDK/clear.png)
 ![clone() — V3 vs JDK Performance](PerformanceTesting/V3_JDK/clone.png)
 ![contains(collision) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/containsCollision.png)
 ![contains(hit) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/containsHit.png)
 ![contains(miss) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/containsMiss.png)
 ![contains(null) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/containsNull.png)
-![contains(hit) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/containsHit.png)
 ![contains(TreeComparable) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/containsTreeComp.png)
 ![contains(TreeNonComparable) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/containsTreeNonComp.png)
 ![containsAll(Collection) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/containsAll.png)
@@ -476,8 +503,8 @@ collision-bucket or tree-bin lookups, `treeifyBinOnAdd` / `untreeifyOnRemove`, a
 ![removeAll(LargerSet) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/removeAllLargerSet.png)
 ![removeAll(SmallList) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/removeAllSmallList.png)
 ![remove readd collision — V3 vs JDK Performance](PerformanceTesting/V3_JDK/removeAndReaddCollision.png)
-![remove readd Fresh— V3 vs JDK Performance](PerformanceTesting/V3_JDK/removeAndReaddFresh.png)
-![remove readd— V3 vs JDK Performance](PerformanceTesting/V3_JDK/removeAndReadd.png)
+![remove readd Fresh — V3 vs JDK Performance](PerformanceTesting/V3_JDK/removeAndReaddFresh.png)
+![remove readd — V3 vs JDK Performance](PerformanceTesting/V3_JDK/removeAndReadd.png)
 ![removeIf(predicate) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/removeIf.png)
 ![retainAll(HashSet) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/retainAllHashSet.png)
 ![retainAll(List) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/retainAllList.png)
@@ -487,8 +514,11 @@ collision-bucket or tree-bin lookups, `treeifyBinOnAdd` / `untreeifyOnRemove`, a
 ![toArray() — V3 vs JDK Performance](PerformanceTesting/V3_JDK/toArray.png)
 ![toArray(T) — V3 vs JDK Performance](PerformanceTesting/V3_JDK/toArrayT.png)
 ![toString() — V3 vs JDK Performance](PerformanceTesting/V3_JDK/toString.png)
+</details>
 
 ### V3 vs V2
+<details>
+<summary>Click to expand V3 vs V2 Performance charts (43 charts)</summary>
 
 ![constructor() — V3 vs V2 Performance](PerformanceTesting/V3_V2/constructor.png)
 ![constructor(capacity) — V3 vs V2 Performance](PerformanceTesting/V3_V2/constructorCapacity.png)
@@ -496,60 +526,62 @@ collision-bucket or tree-bin lookups, `treeifyBinOnAdd` / `untreeifyOnRemove`, a
 ![constructor(collection) — V3 vs V2 Performance](PerformanceTesting/V3_V2/constructorCollection.png)
 ![add(E) — V3 vs V2 Performance](PerformanceTesting/V3_V2/add.png)
 ![add(treeify) — V3 vs V2 Performance](PerformanceTesting/V3_V2/treeifyBinOnAdd.png)
-![addAll(E) — V3 vs V2 Performance](PerformanceTesting/V3_V2/addAll.png)
-![clear(clear) — V3 vs V2 Performance](PerformanceTesting/V3_V2/clear.png)
-![clone() — V3_V2 Performance](PerformanceTesting/V3_V2/clone.png)
-![contains(collision) — V3_V2 Performance](PerformanceTesting/V3_V2/containsCollision.png)
-![contains(hit) — V3_V2 Performance](PerformanceTesting/V3_V2/containsHit.png)
-![contains(miss) — V3_V2 Performance](PerformanceTesting/V3_V2/containsMiss.png)
-![contains(null) — V3_V2 Performance](PerformanceTesting/V3_V2/containsNull.png)
-![contains(hit) — V3_V2 Performance](PerformanceTesting/V3_V2/containsHit.png)
-![contains(TreeComparable) — V3_V2 Performance](PerformanceTesting/V3_V2/containsTreeComp.png)
-![contains(TreeNonComparable) — V3_V2 Performance](PerformanceTesting/V3_V2/containsTreeNonComp.png)
-![containsAll(Collection) — V3_V2 Performance](PerformanceTesting/V3_V2/containsAll.png)
-![edge(Bulk and Equals) — V3_V2 Performance](PerformanceTesting/V3_V2/edgeBulkAndEquals.png)
-![edge(ConstructorBounds) — V3_V2 Performance](PerformanceTesting/V3_V2/edgeConstructorBounds.png)
-![edge(IteratorToArray) — V3_V2 Performance](PerformanceTesting/V3_V2/edgeIteratorToArray.png)
-![edge(Null and Args) — V3_V2 Performance](PerformanceTesting/V3_V2/edgeNullsAndArgs.png)
-![equals(O) — V3_V2 Performance](PerformanceTesting/V3_V2/equals.png)
-![hashCode(O) — V3_V2 Performance](PerformanceTesting/V3_V2/hashCode.png)
-![isEmpty() — V3_V2 Performance](PerformanceTesting/V3_V2/isEmpty.png)
-![iterator() — V3_V2 Performance](PerformanceTesting/V3_V2/iterator.png)
-![iterator,remove() — V3_V2 Performance](PerformanceTesting/V3_V2/iterRemove.png)
-![remove(hit) — V3_V2 Performance](PerformanceTesting/V3_V2/removeHit.png)
-![remove(miss) — V3_V2 Performance](PerformanceTesting/V3_V2/removeMiss.png)
-![remove(untreeify) — V3_V2 Performance](PerformanceTesting/V3_V2/untreeifyOnRemove.png)
-![removeAll(EqualList) — V3_V2 Performance](PerformanceTesting/V3_V2/removeAllEqualList.png)
-![removeAll(LargerSet) — V3_V2 Performance](PerformanceTesting/V3_V2/removeAllLargerSet.png)
-![removeAll(SmallList) — V3_V2 Performance](PerformanceTesting/V3_V2/removeAllSmallList.png)
-![remove readd collision — V3_V2 Performance](PerformanceTesting/V3_V2/removeAndReaddCollision.png)
-![remove readd Fresh— V3_V2 Performance](PerformanceTesting/V3_V2/removeAndReaddFresh.png)
-![remove readd— V3_V2 Performance](PerformanceTesting/V3_V2/removeAndReadd.png)
-![removeIf(predicate) — V3_V2 Performance](PerformanceTesting/V3_V2/removeIf.png)
-![retainAll(HashSet) — V3_V2 Performance](PerformanceTesting/V3_V2/retainAllHashSet.png)
-![retainAll(List) — V3_V2 Performance](PerformanceTesting/V3_V2/retainAllList.png)
-![retainAll(OwnSet) — V3_V2 Performance](PerformanceTesting/V3_V2/retainAllOwnSet.png)
-![retainAll(TreeSet) — V3_V2 Performance](PerformanceTesting/V3_V2/retainAllTreeSet.png)
-![size() — V3_V2 Performance](PerformanceTesting/V3_V2/size.png)
-![toArray() — V3_V2 Performance](PerformanceTesting/V3_V2/toArray.png)
-![toArray(T) — V3_V2 Performance](PerformanceTesting/V3_V2/toArrayT.png)
-![toString() — V3_V2 Performance](PerformanceTesting/V3_V2/toString.png)
+![addAll(Collection) — V3 vs V2 Performance](PerformanceTesting/V3_V2/addAll.png)
+![clear() — V3 vs V2 Performance](PerformanceTesting/V3_V2/clear.png)
+![clone() — V3 vs V2 Performance](PerformanceTesting/V3_V2/clone.png)
+![contains(collision) — V3 vs V2 Performance](PerformanceTesting/V3_V2/containsCollision.png)
+![contains(hit) — V3 vs V2 Performance](PerformanceTesting/V3_V2/containsHit.png)
+![contains(miss) — V3 vs V2 Performance](PerformanceTesting/V3_V2/containsMiss.png)
+![contains(null) — V3 vs V2 Performance](PerformanceTesting/V3_V2/containsNull.png)
+![contains(TreeComparable) — V3 vs V2 Performance](PerformanceTesting/V3_V2/containsTreeComp.png)
+![contains(TreeNonComparable) — V3 vs V2 Performance](PerformanceTesting/V3_V2/containsTreeNonComp.png)
+![containsAll(Collection) — V3 vs V2 Performance](PerformanceTesting/V3_V2/containsAll.png)
+![edge(Bulk and Equals) — V3 vs V2 Performance](PerformanceTesting/V3_V2/edgeBulkAndEquals.png)
+![edge(ConstructorBounds) — V3 vs V2 Performance](PerformanceTesting/V3_V2/edgeConstructorBounds.png)
+![edge(IteratorToArray) — V3 vs V2 Performance](PerformanceTesting/V3_V2/edgeIteratorToArray.png)
+![edge(Null and Args) — V3 vs V2 Performance](PerformanceTesting/V3_V2/edgeNullsAndArgs.png)
+![equals(O) — V3 vs V2 Performance](PerformanceTesting/V3_V2/equals.png)
+![hashCode(O) — V3 vs V2 Performance](PerformanceTesting/V3_V2/hashCode.png)
+![isEmpty() — V3 vs V2 Performance](PerformanceTesting/V3_V2/isEmpty.png)
+![iterator() — V3 vs V2 Performance](PerformanceTesting/V3_V2/iterator.png)
+![iterator,remove() — V3 vs V2 Performance](PerformanceTesting/V3_V2/iterRemove.png)
+![remove(hit) — V3 vs V2 Performance](PerformanceTesting/V3_V2/removeHit.png)
+![remove(miss) — V3 vs V2 Performance](PerformanceTesting/V3_V2/removeMiss.png)
+![remove(untreeify) — V3 vs V2 Performance](PerformanceTesting/V3_V2/untreeifyOnRemove.png)
+![removeAll(EqualList) — V3 vs V2 Performance](PerformanceTesting/V3_V2/removeAllEqualList.png)
+![removeAll(LargerSet) — V3 vs V2 Performance](PerformanceTesting/V3_V2/removeAllLargerSet.png)
+![removeAll(SmallList) — V3 vs V2 Performance](PerformanceTesting/V3_V2/removeAllSmallList.png)
+![remove readd collision — V3 vs V2 Performance](PerformanceTesting/V3_V2/removeAndReaddCollision.png)
+![remove readd Fresh — V3 vs V2 Performance](PerformanceTesting/V3_V2/removeAndReaddFresh.png)
+![remove readd — V3 vs V2 Performance](PerformanceTesting/V3_V2/removeAndReadd.png)
+![removeIf(predicate) — V3 vs V2 Performance](PerformanceTesting/V3_V2/removeIf.png)
+![retainAll(HashSet) — V3 vs V2 Performance](PerformanceTesting/V3_V2/retainAllHashSet.png)
+![retainAll(List) — V3 vs V2 Performance](PerformanceTesting/V3_V2/retainAllList.png)
+![retainAll(OwnSet) — V3 vs V2 Performance](PerformanceTesting/V3_V2/retainAllOwnSet.png)
+![retainAll(TreeSet) — V3 vs V2 Performance](PerformanceTesting/V3_V2/retainAllTreeSet.png)
+![size() — V3 vs V2 Performance](PerformanceTesting/V3_V2/size.png)
+![toArray() — V3 vs V2 Performance](PerformanceTesting/V3_V2/toArray.png)
+![toArray(T) — V3 vs V2 Performance](PerformanceTesting/V3_V2/toArrayT.png)
+![toString() — V3 vs V2 Performance](PerformanceTesting/V3_V2/toString.png)
+</details>
 
 ### V3 vs V1
+
+<details>
+<summary>Click to expand V3 vs V1 Performance charts (38 charts)</summary>
 
 ![constructor() — V3 vs V1 Performance](PerformanceTesting/V3_V1/constructor.png)
 ![constructor(capacity) — V3 vs V1 Performance](PerformanceTesting/V3_V1/constructorCapacity.png)
 ![constructor(capacity, loadFactor) — V3 vs V1 Performance](PerformanceTesting/V3_V1/constructorCapacityLoadFactor.png)
 ![constructor(collection) — V3 vs V1 Performance](PerformanceTesting/V3_V1/constructorCollection.png)
 ![add(E) — V3 vs V1 Performance](PerformanceTesting/V3_V1/add.png)
-![addAll(E) — V3 vs V1 Performance](PerformanceTesting/V3_V1/addAll.png)
-![clear(clear) — V3 vs V1 Performance](PerformanceTesting/V3_V1/clear.png)
+![addAll(Collection) — V3 vs V1 Performance](PerformanceTesting/V3_V1/addAll.png)
+![clear() — V3 vs V1 Performance](PerformanceTesting/V3_V1/clear.png)
 ![clone() — V3 vs V1 Performance](PerformanceTesting/V3_V1/clone.png)
 ![contains(collision) — V3 vs V1 Performance](PerformanceTesting/V3_V1/containsCollision.png)
 ![contains(hit) — V3 vs V1 Performance](PerformanceTesting/V3_V1/containsHit.png)
 ![contains(miss) — V3 vs V1 Performance](PerformanceTesting/V3_V1/containsMiss.png)
 ![contains(null) — V3 vs V1 Performance](PerformanceTesting/V3_V1/containsNull.png)
-![contains(hit) — V3 vs V1 Performance](PerformanceTesting/V3_V1/containsHit.png)
 ![containsAll(Collection) — V3 vs V1 Performance](PerformanceTesting/V3_V1/containsAll.png)
 ![edge(Bulk and Equals) — V3 vs V1 Performance](PerformanceTesting/V3_V1/edgeBulkAndEquals.png)
 ![edge(IteratorToArray) — V3 vs V1 Performance](PerformanceTesting/V3_V1/edgeIteratorToArray.png)
@@ -565,8 +597,8 @@ collision-bucket or tree-bin lookups, `treeifyBinOnAdd` / `untreeifyOnRemove`, a
 ![removeAll(LargerSet) — V3 vs V1 Performance](PerformanceTesting/V3_V1/removeAllLargerSet.png)
 ![removeAll(SmallList) — V3 vs V1 Performance](PerformanceTesting/V3_V1/removeAllSmallList.png)
 ![remove readd collision — V3 vs V1 Performance](PerformanceTesting/V3_V1/removeAndReaddCollision.png)
-![remove readd Fresh— V3 vs V1 Performance](PerformanceTesting/V3_V1/removeAndReaddFresh.png)
-![remove readd— V3 vs V1 Performance](PerformanceTesting/V3_V1/removeAndReadd.png)
+![remove readd Fresh — V3 vs V1 Performance](PerformanceTesting/V3_V1/removeAndReaddFresh.png)
+![remove readd — V3 vs V1 Performance](PerformanceTesting/V3_V1/removeAndReadd.png)
 ![removeIf(predicate) — V3 vs V1 Performance](PerformanceTesting/V3_V1/removeIf.png)
 ![retainAll(HashSet) — V3 vs V1 Performance](PerformanceTesting/V3_V1/retainAllHashSet.png)
 ![retainAll(List) — V3 vs V1 Performance](PerformanceTesting/V3_V1/retainAllList.png)
@@ -576,13 +608,4 @@ collision-bucket or tree-bin lookups, `treeifyBinOnAdd` / `untreeifyOnRemove`, a
 ![toArray() — V3 vs V1 Performance](PerformanceTesting/V3_V1/toArray.png)
 ![toArray(T) — V3 vs V1 Performance](PerformanceTesting/V3_V1/toArrayT.png)
 ![toString() — V3 vs V1 Performance](PerformanceTesting/V3_V1/toString.png)
-
-
-
-
-
-
-
-
-
-
+</details>
