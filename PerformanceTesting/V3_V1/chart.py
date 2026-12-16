@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Generate performance benchmark charts as PNG files with transparent background.
-Compares V3 and V1 across all benchmarked operations.
+Compares V3 and V1 across all benchmarked operations that both have results for.
+V1 has no results for five operations, so no chart is made for those.
 Supports both JMH CSV exports (Benchmark, Param: size, Score) and legacy
 semicolon-separated CSVs (Size, <operation>).
 """
@@ -25,29 +26,33 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # ──────────────────────────────────────────────────────────────────────────────
 
 SOURCE_CANDIDATES = {
-    'V3': [
-        os.path.join(BASE_DIR, 'custom-linked-set-v3-results.csv'),
-        os.path.join(BASE_DIR, 'custom-set-v3-results.csv'),
-    ],
     'V1': [
         os.path.join(BASE_DIR, 'custom-linked-set-v1-results.csv'),
         os.path.join(BASE_DIR, 'custom-set-v1-results.csv'),
     ],
+    'V3': [
+        os.path.join(BASE_DIR, 'custom-linked-set-v3-results.csv'),
+        os.path.join(BASE_DIR, 'custom-set-v3-results.csv'),
+    ],
 }
 
-SERIES_ORDER = ['V3', 'V1']
+SERIES_ORDER = ['V1', 'V3']  # V3 is drawn last so it sits on top where the lines overlap
 
 OUTPUT_DIR = os.path.join(BASE_DIR, 'V3_V1')
 ZIP_PATH = os.path.join(BASE_DIR, 'V3_V1_charts.zip')
 
 COLORS = {
-    'V3': '#FF5C5C',       # Neon Coral / Red
     'V1': '#2ECFBF',       # Neon Teal
+    'V3': '#FF5C5C',       # Neon Coral / Red
     'grid': '#252525',
 }
 
 FIGURE_SIZE = (12, 6.5)
 DPI = 300
+
+# If one series averages more than this many times another in a chart, that chart uses a log
+# y-axis so the smaller series does not flatten onto zero.
+LOG_SCALE_RATIO = 20
 
 # Mapping: op_key -> (method(non-abbreviated context/param) title, output filename stem)
 OP_META = {
@@ -243,11 +248,8 @@ def load_benchmark_file(filepath):
 # ──────────────────────────────────────────────────────────────────────────────
 
 def format_y_axis(value, pos):
-    if value == 0:
-        return '0'
-    elif value < 10:
-        return f'{value:.1f}'
-    return f'{int(value):,}'
+    # 10 significant digits keeps every tick label exact (0.52, 2.25, 27.5, 3,500,000,000)
+    return f'{value:,.10g}'
 
 
 def format_x_tick(size):
@@ -264,6 +266,8 @@ def create_chart(op_key, title_label, active_series, series_frames, canonical_si
 
     x_positions = list(range(len(canonical_sizes)))
     legend_elements = []
+    series_means = []
+    series_maxes = []
 
     for series_name in active_series:
         sdf = series_frames[series_name]
@@ -273,6 +277,10 @@ def create_chart(op_key, title_label, active_series, series_frames, canonical_si
             .reindex(canonical_sizes)
         )
         vals = op_sub.values.astype(float)
+        if not np.isfinite(vals).any():
+            continue  # this series has no data for this operation: no line, no legend entry
+        series_means.append(float(np.nanmean(vals)))
+        series_maxes.append(float(np.nanmax(vals)))
         color = COLORS[series_name]
 
         ax.plot(x_positions, vals, color=color, linewidth=1.8, zorder=2)
@@ -302,6 +310,18 @@ def create_chart(op_key, title_label, active_series, series_frames, canonical_si
             )
         )
 
+    # Start the y-axis at zero so tiny differences are not blown up; use a log axis when
+    # one series is far above the other (zero is not possible on a log axis).
+    use_log = (
+        len(series_means) > 1
+        and min(series_means) > 0
+        and max(series_means) / min(series_means) > LOG_SCALE_RATIO
+    )
+    if use_log:
+        ax.set_yscale('log')
+    else:
+        ax.set_ylim(0, max(series_maxes) * 1.08)  # 8% headroom so top markers are not clipped
+
     ax.grid(True, color=COLORS['grid'], linewidth=0.8, linestyle='-', zorder=0)
     ax.set_axisbelow(True)
 
@@ -317,7 +337,7 @@ def create_chart(op_key, title_label, active_series, series_frames, canonical_si
     ax.set_xlim(-0.4, len(canonical_sizes) - 0.6)
 
     ax.yaxis.set_major_formatter(mticker.FuncFormatter(format_y_axis))
-    ax.tick_params(axis='y', colors='white', length=0, pad=8)
+    ax.tick_params(axis='y', which='both', colors='white', length=0, pad=8)
     for tick_label in ax.get_yticklabels():
         tick_label.set_color('white')
         tick_label.set_fontsize(10)
@@ -326,7 +346,10 @@ def create_chart(op_key, title_label, active_series, series_frames, canonical_si
         spine.set_visible(False)
 
     ax.set_xlabel('Size', color='white', fontsize=12, labelpad=12)
-    ax.set_ylabel('Time (ns)', color='white', fontsize=11, labelpad=10)
+    ax.set_ylabel(
+        'Time (ns/op, log scale)' if use_log else 'Time (ns/op)',
+        color='white', fontsize=11, labelpad=10,
+    )
 
     ax.set_title(
         title_label, color='white', fontsize=15, fontweight='bold', pad=14
@@ -370,6 +393,7 @@ def main():
     series_frames = {}
     all_sizes = set()
     all_ops = set()
+    ops_per_series = []
 
     for series_name in SERIES_ORDER:
         resolved = resolve_source_file(series_name)
@@ -381,11 +405,21 @@ def main():
         series_frames[series_name] = sdf
         all_sizes.update(sdf['size'].unique())
         all_ops.update(sdf['op'].unique())
+        ops_per_series.append(set(sdf['op'].unique()))
         print(f"  Loaded {len(sdf)} rows across {sdf['op'].nunique()} operations")
 
     active_series = [s for s in SERIES_ORDER if s in series_frames]
     if not active_series:
         raise RuntimeError("No benchmark CSV files were found for any series.")
+
+    # Only chart operations that every series has results for. V1 has none for
+    # contains(treeBucketComparable), contains(treeBucketNonComparable),
+    # edge(constructorAndBounds), add(treeifyBin) and remove(untreeify), so those get no chart.
+    common_ops = set.intersection(*ops_per_series)
+    skipped = sorted(all_ops - common_ops)
+    if skipped:
+        print(f"Note: no chart for {len(skipped)} operations that not every CSV has: {', '.join(skipped)}")
+    all_ops = common_ops
 
     canonical_sizes = sorted(all_sizes)
     os.makedirs(OUTPUT_DIR, exist_ok=True)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate a multi-panel grid performance chart comparing V3 and JDK HashSet
+Generate a multi-panel grid performance chart comparing V3 and V1
 across all benchmarked operations. Saves as a high-resolution PNG with transparent background.
 """
 
@@ -29,23 +29,24 @@ SOURCE_CANDIDATES = {
         os.path.join(BASE_DIR, 'custom-set-v3-results.csv'),
         os.path.join(BASE_DIR, 'CustomSetV3_performance.csv'),
     ],
-    'JDK': [
-        os.path.join(BASE_DIR, 'jdk-hash-set-results.csv'),
-        os.path.join(BASE_DIR, 'hash-set-results_done.csv'),
-        os.path.join(BASE_DIR, 'hashset-results.csv'),
-        os.path.join(BASE_DIR, 'HashSet_performance.csv'),
+    'V1': [
+        os.path.join(BASE_DIR, 'custom-linked-set-v1-results.csv'),
+        os.path.join(BASE_DIR, 'custom-linked-set-v1-results_done.csv'),
+        os.path.join(BASE_DIR, 'custom-set-v1-results_done.csv'),
+        os.path.join(BASE_DIR, 'custom-set-v1-results.csv'),
+        os.path.join(BASE_DIR, 'CustomSetV1_performance.csv'),
     ],
 }
 
-SERIES_ORDER = ['V3', 'JDK']
+SERIES_ORDER = ['V3', 'V1']
 
-OUTPUT_FILE = os.path.join(BASE_DIR, 'grid.png')
+OUTPUT_FILE = os.path.join(BASE_DIR, 'grid_v3_vs_v1.png')
 
 LABEL_COLOR = 'white'
 
 COLORS = {
     'V3': '#FF5C5C',       # Neon Coral / Red
-    'JDK': '#FFD166',      # Neon Yellow / Gold
+    'V1': '#2ECFBF',       # Neon Teal
     'grid': '#252525',
 }
 
@@ -337,7 +338,7 @@ def main():
         fig.delaxes(axes_flat[idx])
 
     fig.suptitle(
-        'CustomSet Performance Comparison Grid (V3 vs JDK)',
+        'CustomSet Performance Comparison Grid (V3 vs V1)',
         color=LABEL_COLOR,
         fontsize=16,
         fontweight='bold',

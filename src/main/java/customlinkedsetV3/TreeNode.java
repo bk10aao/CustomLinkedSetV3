@@ -87,17 +87,20 @@ class TreeNode<E> extends Node<E> {
     }
 
     /**
-     * Converts this tree node structure back into a standard singly-linked list of {@link Node} instances.
+     * Converts this tree node structure back into a standard singly-linked list of {@link Node} instances,
+     * replacing each tree node in the owner's insertion-order list.
      *
+     * @param owner the set whose insertion-order list is kept in sync
      * @return the head node of the new linked list
      */
-    Node<E> untreeify() {
+    Node<E> untreeify(final CustomLinkedSet<E> owner) {
         Node<E> head = null, tail = null;
         TreeNode<E> current = this;
         while (current.previous != null)
             current = current.previous;
         while (current != null) {
             Node<E> newNode = new Node<>(current.hash, current.element, null);
+            owner.replaceLink(current, newNode);
             if (tail == null)
                 head = newNode;
             else
@@ -125,8 +128,9 @@ class TreeNode<E> extends Node<E> {
      * list when the remaining bin falls below the untreeify threshold.
      *
      * @param tab the hash table array
+     * @param owner the set whose insertion-order list is kept in sync
      */
-    void removeTreeNode(final Node<E>[] tab) {
+    void removeTreeNode(final Node<E>[] tab, final CustomLinkedSet<E> owner) {
         int tableLength;
         if (tab == null || (tableLength = tab.length) == 0)
             return;
@@ -150,7 +154,7 @@ class TreeNode<E> extends Node<E> {
             binCount++;
         TreeNode<E> rl;
         if (binCount <= UNTREEIFY_THRESHOLD || root.right == null || (rl = root.left) == null || rl.left == null) {
-            tab[index] = first.untreeify();
+            tab[index] = first.untreeify(owner);
             return;
         }
         TreeNode<E> nodeToDelete = this;
@@ -176,14 +180,14 @@ class TreeNode<E> extends Node<E> {
                         successorParent.left = nodeToDelete;
                     else
                         successorParent.right = nodeToDelete;
-                if ((inOrderSuccessor.right = rightChild) != null)
-                    rightChild.parent = inOrderSuccessor;
+                inOrderSuccessor.right = rightChild;
+                rightChild.parent = inOrderSuccessor;
             }
             nodeToDelete.left = null;
             if ((nodeToDelete.right = successorRight) != null)
                 successorRight.parent = nodeToDelete;
-            if ((inOrderSuccessor.left = leftChild) != null)
-                leftChild.parent = inOrderSuccessor;
+            inOrderSuccessor.left = leftChild;
+            leftChild.parent = inOrderSuccessor;
             if ((inOrderSuccessor.parent = parentNode) == null)
                 root = inOrderSuccessor;
             else if (nodeToDelete == parentNode.left)
@@ -223,8 +227,9 @@ class TreeNode<E> extends Node<E> {
      * @param tab         the hash table array
      * @param index       the current bucket index
      * @param capacityBit the capacity bit mask used for partitioning
+     * @param owner the set whose insertion-order list is kept in sync
      */
-    void split(final Node<E>[] tab, final int index, final int capacityBit) {
+    void split(final Node<E>[] tab, final int index, final int capacityBit, final CustomLinkedSet<E> owner) {
         TreeNode<E> binRoot = this, lowHead = null, lowTail = null, highHead = null, highTail = null;
         int lowCount = 0, highCount = 0;
         for (TreeNode<E> currentNode = binRoot, next; currentNode != null; currentNode = next) {
@@ -248,7 +253,7 @@ class TreeNode<E> extends Node<E> {
         }
         if (lowHead != null)
             if (lowCount <= UNTREEIFY_THRESHOLD)
-                tab[index] = lowHead.untreeify();
+                tab[index] = lowHead.untreeify(owner);
             else {
                 tab[index] = lowHead;
                 if (highHead != null)
@@ -256,7 +261,7 @@ class TreeNode<E> extends Node<E> {
             }
         if (highHead != null)
             if (highCount <= UNTREEIFY_THRESHOLD)
-                tab[index + capacityBit] = highHead.untreeify();
+                tab[index + capacityBit] = highHead.untreeify(owner);
             else {
                 tab[index + capacityBit] = highHead;
                 if (lowHead != null)
@@ -493,14 +498,16 @@ class TreeNode<E> extends Node<E> {
     }
 
     /**
-     * Inserts a value into the Red-Black tree bin, treeifying or balancing as necessary.
+     * Inserts a value into the Red-Black tree bin and rebalances, appending any new node
+     * to the owner's insertion-order list.
      *
      * @param tab   the hash table array
      * @param hash  the hash code of the value
      * @param value the element value to insert
+     * @param owner the set whose insertion-order list the new node is appended to
      * @return the existing tree node if already present, or {@code null} upon successful insertion
      */
-    TreeNode<E> putTreeVal(final Node<E>[] tab, final int hash, final E value) {
+    TreeNode<E> putTreeVal(final Node<E>[] tab, final int hash, final E value, final CustomLinkedSet<E> owner) {
         Class<?> kc = null;
         boolean searched = false;
         TreeNode<E> root = (parent != null) ? root() : this;
@@ -533,6 +540,7 @@ class TreeNode<E> extends Node<E> {
                     parentOfNewNode.right = newNode;
                 parentOfNewNode.next = newNode;
                 newNode.parent = newNode.previous = parentOfNewNode;
+                owner.linkTail(newNode);
                 if (nextAfterInsertion instanceof TreeNode<E> nextTreeNode)
                     nextTreeNode.previous = newNode;
                 moveRootToFront(tab, balanceInsertion(root, newNode));

@@ -131,13 +131,11 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
     public boolean add(final E e) {
         if (table == null)
             resize(INITIAL_TABLE_CAPACITY > 0 ? INITIAL_TABLE_CAPACITY : DEFAULT_INITIAL_CAPACITY);
-        else if (size >= threshold)
-            resize(table.length << 1);
         int h = hash(e);
         Node<E>[] tab = table;
         int index = (tab.length - 1) & h;
         Node<E> first = tab[index];
-        return first instanceof TreeNode<E> treeFirst ? addTreeNode(e, treeFirst, tab, h, index) :
+        return first instanceof TreeNode<E> treeFirst ? addTreeNode(e, treeFirst, tab, h) :
                                                         addNode(e, first, h, index);
     }
 
@@ -218,7 +216,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         requireNonNull(c);
         if (c == this || c.isEmpty())
             return true;
-        if (isEmpty() || (c instanceof Set<?> && c.size() > size()))
+        if (isEmpty())
             return false;
         for (Object e : c)
             if (findNode(e) == null)
@@ -428,7 +426,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         for (Node<E> node = head; node != null; node = node.after) {
             if (node != head)
                 sb.append(", ");
-            sb.append(node.element);
+            sb.append(node.element == this ? "(this Collection)" : node.element);
         }
         return sb.append(']').toString();
     }
@@ -447,18 +445,18 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         modCount++;
         if (binCount >= TREEIFY_THRESHOLD - 1)
             treeifyBin(index);
+        if (size > threshold)
+            resize(table.length << 1);
         return true;
     }
 
-    private boolean addTreeNode(final E e, final TreeNode<E> treeFirst, final Node<E>[] tab, final int h, final int index) {
-        TreeNode<E> existing = treeFirst.putTreeVal(tab, h, e);
-        if (existing != null)
+    private boolean addTreeNode(final E e, final TreeNode<E> treeFirst, final Node<E>[] tab, final int h) {
+        if (treeFirst.putTreeVal(tab, h, e, this) != null)
             return false;
-        TreeNode<E> root = (tab[index] instanceof TreeNode<?> currentRoot) ? (TreeNode<E>) currentRoot : treeFirst;
-        TreeNode<E> inserted = (TreeNode<E>) root.getTreeNode(h, e);
-        linkTail(inserted);
         size++;
         modCount++;
+        if (size > threshold)
+            resize(table.length << 1);
         return true;
     }
 
@@ -500,9 +498,11 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         long rawCapacity = (long) Math.ceil(totalNeeded / (double) loadFactor);
         int capped = (int) Math.min(Math.max(rawCapacity, 1L), MAXIMUM_CAPACITY);
         int target = tableSizeFor(capped);
-        int currentCapacity = (table == null) ? 0 : table.length;
-        if (target > currentCapacity)
+        if (table == null)
             resize(target);
+        else
+            while (table.length < target && table.length < MAXIMUM_CAPACITY)
+                resize(table.length << 1);
     }
 
     private Node<E> findNode(final Object o) {
@@ -527,7 +527,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         return (key == null) ? 0 : (h = key.hashCode()) ^ (h >>> 16);
     }
 
-    private void linkTail(final Node<E> node) {
+    void linkTail(final Node<E> node) {
         if (head == null)
             head = node;
         else {
@@ -569,11 +569,32 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
         TreeNode<E> target = (TreeNode<E>) treeFirst.getTreeNode(h, o);
         if (target == null)
             return false;
-        target.removeTreeNode(tab);
+        target.removeTreeNode(tab, this);
         unlink(target);
         size--;
         modCount++;
         return true;
+    }
+
+    /**
+     * Puts newNode in oldNode's place in the insertion-order list.
+     * Used when a tree bin is untreeified and each TreeNode is replaced by a plain Node.
+     *
+     * @param oldNode the node being replaced
+     * @param newNode the node taking its place
+     */
+    void replaceLink(final Node<E> oldNode, final Node<E> newNode) {
+        Node<E> b = oldNode.before, a = oldNode.after;
+        newNode.before = b;
+        newNode.after = a;
+        if (b == null)
+            head = newNode;
+        else
+            b.after = newNode;
+        if (a == null)
+            tail = newNode;
+        else
+            a.before = newNode;
     }
 
     private void resize(final int newCapacity) {
@@ -590,7 +611,7 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
                 if (e != null) {
                     oldTable[i] = null;
                     if (e instanceof TreeNode<E> treeNode) {
-                        treeNode.split(newTable, i, oldCapacity);
+                        treeNode.split(newTable, i, oldCapacity, this);
                     } else if (e.next == null) {
                         newTable[(newCapacity - 1) & e.hash] = e;
                     } else {
@@ -688,22 +709,15 @@ public class CustomLinkedSet<E> implements Set<E>, Cloneable {
     }
 
     private void unlink(final Node<E> node) {
-        Node<E> target = node;
-        if (target.before == null && target.after == null && head != target && tail != target)
-            for (Node<E> cur = head; cur != null; cur = cur.after)
-                if (cur.hash == target.hash && Objects.equals(cur.element, target.element)) {
-                    target = cur;
-                    break;
-                }
-        if (target.before != null)
-            target.before.after = target.after;
-        else if (head == target)
-            head = target.after;
-        if (target.after != null)
-            target.after.before = target.before;
-        else if (tail == target)
-            tail = target.before;
-        target.before = null;
-        target.after = null;
+        if (node.before == null)
+            head = node.after;
+        else
+            node.before.after = node.after;
+        if (node.after == null)
+            tail = node.before;
+        else
+            node.after.before = node.before;
+        node.before = null;
+        node.after = null;
     }
 }

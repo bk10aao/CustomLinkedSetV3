@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-Generate a multi-panel grid performance chart comparing V3 and V2
-across all benchmarked operations. Saves as a high-resolution PNG with transparent background.
+Generate a multi-panel grid performance chart comparing V3 and V2 across all
+benchmarked operations. Constructor panels come first. Saves as a high-resolution PNG
+with transparent background.
 """
 
 import csv
@@ -22,19 +23,16 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # ──────────────────────────────────────────────────────────────────────────────
 
 SOURCE_CANDIDATES = {
+    'V2': [
+        os.path.join(BASE_DIR, 'custom-linked-set-v2-results.csv'),
+        os.path.join(BASE_DIR, 'custom-set-v2-results.csv'),
+    ],
     'V3': [
         os.path.join(BASE_DIR, 'custom-linked-set-v3-results.csv'),
         os.path.join(BASE_DIR, 'custom-linked-set-v3-results_done.csv'),
         os.path.join(BASE_DIR, 'custom-set-v3-results_done.csv'),
         os.path.join(BASE_DIR, 'custom-set-v3-results.csv'),
         os.path.join(BASE_DIR, 'CustomSetV3_performance.csv'),
-    ],
-    'V2': [
-        os.path.join(BASE_DIR, 'custom-linked-set-v2-results.csv'),
-        os.path.join(BASE_DIR, 'custom-linked-set-v2-results_done.csv'),
-        os.path.join(BASE_DIR, 'custom-set-v2-results_done.csv'),
-        os.path.join(BASE_DIR, 'custom-set-v2-results.csv'),
-        os.path.join(BASE_DIR, 'CustomSetV2_performance.csv'),
     ],
 }
 
@@ -51,6 +49,10 @@ COLORS = {
 }
 
 DPI = 300
+
+# If one series averages more than this many times the other in a panel, that panel uses a log
+# y-axis so the smaller series does not flatten onto zero.
+LOG_SCALE_RATIO = 20
 
 OP_LABELS = {
     'benchmarkConstructor': 'new Set()',
@@ -194,14 +196,13 @@ def load_benchmark_file(filepath):
 
 
 def format_y_axis(value, pos):
-    """Format y-axis labels compactly."""
+    """Format y-axis labels compactly (2.5k, 1.25M, 3.5G) without losing any digits."""
     if value == 0:
         return '0'
-    if value >= 1_000_000:
-        return f'{value / 1_000_000:.1f}M'
-    elif value >= 1_000:
-        return f'{value / 1_000:.0f}k'
-    return f'{value:.1f}' if isinstance(value, float) and value < 10 else f'{int(value):,}'
+    for divisor, suffix in ((1e9, 'G'), (1e6, 'M'), (1e3, 'k')):
+        if abs(value) >= divisor:
+            return f'{value / divisor:,.10g}{suffix}'
+    return f'{value:,.10g}'
 
 
 def format_x_tick(size):
@@ -244,6 +245,11 @@ def main():
         if extra_op not in OP_LABELS:
             ordered_op_keys.append(extra_op)
 
+    # Constructor panels always come first (in the order listed in OP_LABELS), then the rest.
+    constructor_keys = [k for k in ordered_op_keys if k.startswith('benchmarkConstructor')]
+    other_keys = [k for k in ordered_op_keys if not k.startswith('benchmarkConstructor')]
+    ordered_op_keys = constructor_keys + other_keys
+
     n_ops = len(ordered_op_keys)
     ncols = 4
     nrows = (n_ops + ncols - 1) // ncols
@@ -281,6 +287,7 @@ def main():
         ax = axes_flat[idx]
         ax.set_facecolor('none')
         title_label = OP_LABELS.get(op_key, op_key)
+        series_means, series_maxes = [], []
 
         for name in SERIES_ORDER:
             if name not in datasets:
@@ -290,6 +297,10 @@ def main():
                 data[s].get(op_key, np.nan) if s in data else np.nan
                 for s in canonical_sizes
             ]
+            finite_values = np.array(values, dtype=float)
+            if np.isfinite(finite_values).any():
+                series_means.append(float(np.nanmean(finite_values)))
+                series_maxes.append(float(np.nanmax(finite_values)))
             color = COLORS[name]
             ax.plot(x_positions, values, color=color, linewidth=1.2, zorder=2)
             ax.scatter(
@@ -303,6 +314,18 @@ def main():
                 zorder=3,
             )
 
+        # Start the y-axis at zero so small differences are not blown up; use a log axis when
+        # one series is far above the other (zero is not possible on a log axis).
+        use_log = (
+            len(series_means) > 1
+            and min(series_means) > 0
+            and max(series_means) / min(series_means) > LOG_SCALE_RATIO
+        )
+        if use_log:
+            ax.set_yscale('log')
+        elif series_maxes:
+            ax.set_ylim(0, max(series_maxes) * 1.08)  # 8% headroom so top markers are not clipped
+
         ax.grid(True, color=COLORS['grid'], linewidth=0.6, linestyle='-', zorder=0)
         ax.set_axisbelow(True)
 
@@ -314,17 +337,19 @@ def main():
             rotation=25,
             ha='right',
         )
-        if idx >= (nrows - 1) * ncols:
+        if idx + ncols >= n_ops:  # lowest panel in its column
             ax.set_xlabel('Size', color=LABEL_COLOR, fontsize=9, labelpad=6)
 
         if idx % ncols == 0:
-            ax.set_ylabel('Time (ns)', color=LABEL_COLOR, fontsize=9, labelpad=6)
+            ax.set_ylabel('Time (ns/op)', color=LABEL_COLOR, fontsize=9, labelpad=6)
 
         ax.tick_params(axis='x', colors=LABEL_COLOR, labelcolor=LABEL_COLOR, length=0, pad=4)
         ax.set_xlim(-0.4, len(canonical_sizes) - 0.6)
 
         ax.yaxis.set_major_formatter(mticker.FuncFormatter(format_y_axis))
-        ax.tick_params(axis='y', colors=LABEL_COLOR, labelcolor=LABEL_COLOR, length=0, pad=4)
+        ax.tick_params(
+            axis='y', which='both', colors=LABEL_COLOR, labelcolor=LABEL_COLOR, length=0, pad=4
+        )
         for label in ax.get_yticklabels():
             label.set_color(LABEL_COLOR)
             label.set_fontsize(8)
@@ -332,7 +357,10 @@ def main():
         for spine in ax.spines.values():
             spine.set_visible(False)
 
-        ax.set_title(title_label, color=LABEL_COLOR, fontsize=11, fontweight='bold', pad=6)
+        ax.set_title(
+            title_label + (' (log scale)' if use_log else ''),
+            color=LABEL_COLOR, fontsize=11, fontweight='bold', pad=6,
+        )
 
     for idx in range(n_ops, len(axes_flat)):
         fig.delaxes(axes_flat[idx])

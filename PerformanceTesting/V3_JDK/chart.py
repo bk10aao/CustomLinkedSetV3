@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Generate performance benchmark charts as PNG files with transparent background.
-Compares V3 and V2 across all benchmarked operations.
+Compares JDK HashSet and V3 across all benchmarked operations.
 Supports both JMH CSV exports (Benchmark, Param: size, Score) and legacy
 semicolon-separated CSVs (Size, <operation>).
 """
@@ -25,29 +25,33 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # ──────────────────────────────────────────────────────────────────────────────
 
 SOURCE_CANDIDATES = {
+    'JDK': [
+        os.path.join(BASE_DIR, 'jdk-hash-set-results.csv'),
+        os.path.join(BASE_DIR, 'hashset-results.csv'),
+    ],
     'V3': [
         os.path.join(BASE_DIR, 'custom-linked-set-v3-results.csv'),
         os.path.join(BASE_DIR, 'custom-set-v3-results.csv'),
     ],
-    'V2': [
-        os.path.join(BASE_DIR, 'custom-linked-set-v2-results.csv'),
-        os.path.join(BASE_DIR, 'custom-set-v2-results.csv'),
-    ],
 }
 
-SERIES_ORDER = ['V3', 'V2']
+SERIES_ORDER = ['JDK', 'V3']
 
-OUTPUT_DIR = os.path.join(BASE_DIR, 'V3_V2')
-ZIP_PATH = os.path.join(BASE_DIR, 'V3_V2_charts.zip')
+OUTPUT_DIR = os.path.join(BASE_DIR, 'V3_JDK')
+ZIP_PATH = os.path.join(BASE_DIR, 'JDK_V3_charts.zip')
 
 COLORS = {
+    'JDK': '#FFD166',      # Neon Yellow / Gold
     'V3': '#FF5C5C',       # Neon Coral / Red
-    'V2': '#38BDF8',       # Neon Sky / Cyan
     'grid': '#252525',
 }
 
 FIGURE_SIZE = (12, 6.5)
 DPI = 300
+
+# If one series averages more than this many times the other, use a log y-axis so the
+# smaller series does not flatten onto zero (removeAll(equalSizeList), retainAll(list)).
+LOG_SCALE_RATIO = 20
 
 # Mapping: op_key -> (method(non-abbreviated context/param) title, output filename stem)
 OP_META = {
@@ -243,11 +247,8 @@ def load_benchmark_file(filepath):
 # ──────────────────────────────────────────────────────────────────────────────
 
 def format_y_axis(value, pos):
-    if value == 0:
-        return '0'
-    elif value < 10:
-        return f'{value:.1f}'
-    return f'{int(value):,}'
+    # 10 significant digits keeps every tick label exact (0.52, 2.25, 27.5, 3,500,000,000)
+    return f'{value:,.10g}'
 
 
 def format_x_tick(size):
@@ -264,6 +265,8 @@ def create_chart(op_key, title_label, active_series, series_frames, canonical_si
 
     x_positions = list(range(len(canonical_sizes)))
     legend_elements = []
+    series_means = []
+    series_maxes = []
 
     for series_name in active_series:
         sdf = series_frames[series_name]
@@ -273,6 +276,8 @@ def create_chart(op_key, title_label, active_series, series_frames, canonical_si
             .reindex(canonical_sizes)
         )
         vals = op_sub.values.astype(float)
+        series_means.append(float(np.nanmean(vals)))
+        series_maxes.append(float(np.nanmax(vals)))
         color = COLORS[series_name]
 
         ax.plot(x_positions, vals, color=color, linewidth=1.8, zorder=2)
@@ -302,6 +307,14 @@ def create_chart(op_key, title_label, active_series, series_frames, canonical_si
             )
         )
 
+    # Start the y-axis at zero so tiny differences are not blown up; use a log axis when
+    # one series is far above the other (zero is not possible on a log axis).
+    use_log = len(series_means) > 1 and max(series_means) / min(series_means) > LOG_SCALE_RATIO
+    if use_log:
+        ax.set_yscale('log')
+    else:
+        ax.set_ylim(0, max(series_maxes) * 1.08)  # 8% headroom so top markers are not clipped
+
     ax.grid(True, color=COLORS['grid'], linewidth=0.8, linestyle='-', zorder=0)
     ax.set_axisbelow(True)
 
@@ -317,7 +330,7 @@ def create_chart(op_key, title_label, active_series, series_frames, canonical_si
     ax.set_xlim(-0.4, len(canonical_sizes) - 0.6)
 
     ax.yaxis.set_major_formatter(mticker.FuncFormatter(format_y_axis))
-    ax.tick_params(axis='y', colors='white', length=0, pad=8)
+    ax.tick_params(axis='y', which='both', colors='white', length=0, pad=8)
     for tick_label in ax.get_yticklabels():
         tick_label.set_color('white')
         tick_label.set_fontsize(10)
@@ -326,7 +339,10 @@ def create_chart(op_key, title_label, active_series, series_frames, canonical_si
         spine.set_visible(False)
 
     ax.set_xlabel('Size', color='white', fontsize=12, labelpad=12)
-    ax.set_ylabel('Time (ns)', color='white', fontsize=11, labelpad=10)
+    ax.set_ylabel(
+        'Time (ns/op, log scale)' if use_log else 'Time (ns/op)',
+        color='white', fontsize=11, labelpad=10,
+    )
 
     ax.set_title(
         title_label, color='white', fontsize=15, fontweight='bold', pad=14

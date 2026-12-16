@@ -18,7 +18,7 @@ from scipy.stats import gmean
 
 V3_CSV = 'custom-linked-set-v3-results.csv'
 V2_CSV = 'custom-linked-set-v2-results.csv'
-OUTPUT_PNG = 'geometric_v3_vs_v2.png'
+OUTPUT_PNG = 'geometric.png'
 
 EXCLUDED_OPS = {
     'benchmarkConstructor',
@@ -81,15 +81,24 @@ benchmarks = [
     if b in v2_pivot.columns and b not in EXCLUDED_OPS
 ]
 
-v3_fixed = v3_pivot[benchmarks].apply(pd.to_numeric, errors='coerce').fillna(1).replace(0, 1)
-v2_fixed = v2_pivot[benchmarks].apply(pd.to_numeric, errors='coerce').fillna(1).replace(0, 1)
+v3_fixed = v3_pivot[benchmarks].apply(pd.to_numeric, errors='coerce')
+v2_fixed = v2_pivot[benchmarks].apply(pd.to_numeric, errors='coerce')
+
+# Fail loudly instead of silently replacing a missing or zero score with 1 ns, which
+# would give a wrong ratio with no warning.
+invalid = v3_fixed.isna() | v2_fixed.isna() | (v3_fixed <= 0) | (v2_fixed <= 0)
+if invalid.any().any():
+    raise ValueError(
+        'Missing, zero or negative scores for: '
+        + ', '.join(sorted(invalid.columns[invalid.any()]))
+    )
 
 ratios = []
 labels = []
 colors = []
 
 v3_win_color = '#4DA6FF'   # Blue  → V3 faster
-v2_win_color = '#FF4D4D'   # Red   → V2 faster
+v2_win_color = '#FF4D4D'  # Red   → V2 faster
 
 for b in benchmarks:
     v3_vals = v3_fixed[b].dropna()
@@ -131,6 +140,42 @@ sorted_indices = np.argsort(ratios)
 sorted_ratios = [ratios[idx] for idx in sorted_indices]
 sorted_labels = [labels[idx] for idx in sorted_indices]
 sorted_colors = [colors[idx] for idx in sorted_indices]
+
+# Geometric-mean V2/V3 ratio of the excluded operations, summarised in a footnote so the
+# chart does not hide their best and worst results.
+excluded_gmeans = {}
+for op in EXCLUDED_OPS:
+    if op in v3_pivot.columns and op in v2_pivot.columns:
+        per_size = (v2_pivot[op] / v3_pivot[op]).dropna()
+        per_size = per_size[np.isfinite(per_size) & (per_size > 0)]
+        if not per_size.empty:
+            excluded_gmeans[op] = float(gmean(per_size))
+
+
+def fmt_factor(x: float) -> str:
+    return f'{x:,.0f}x' if x >= 100 else f'{x:.2f}x'
+
+
+excluded_note = ''
+if excluded_gmeans:
+    best_op = max(excluded_gmeans, key=excluded_gmeans.get)
+    worst_op = min(excluded_gmeans, key=excluded_gmeans.get)
+    note_parts = []
+    if excluded_gmeans[best_op] > 1.0:
+        note_parts.append(
+            f'V3 faster by up to {fmt_factor(excluded_gmeans[best_op])} '
+            f'({best_op.replace("benchmark", "", 1)})'
+        )
+    if excluded_gmeans[worst_op] < 1.0:
+        note_parts.append(
+            f'V2 faster by up to {fmt_factor(1.0 / excluded_gmeans[worst_op])} '
+            f'({worst_op.replace("benchmark", "", 1)})'
+        )
+    if note_parts:
+        excluded_note = (
+            f'Not shown ({len(excluded_gmeans)} excluded operations): '
+            + '; '.join(note_parts) + '.'
+        )
 
 negative_ratios = [r for r in sorted_ratios if r < 0]
 positive_ratios = [r for r in sorted_ratios if r > 0]
@@ -179,6 +224,7 @@ ax.set_yticklabels(sorted_labels, color='#ffffff', fontsize=10)
 for idx, r in enumerate(sorted_ratios):
     val = abs(r)
     text_str = 'Tie' if val < 0.02 else f'{val + 1.0:.2f}x'
+
     if r >= 0:
         ax.text(r + 0.02, idx, f'  {text_str}',
                 va='center', ha='left', color='#ffffff', fontsize=9, fontweight='bold')
@@ -196,6 +242,12 @@ ax.set_xlabel(
     '← V2 Faster  |  Relative Speedup Factor (Uncapped)  |  V3 Faster →',
     fontsize=12, labelpad=10, color='#ffffff'
 )
+
+if excluded_note:
+    ax.text(
+        0.5, -0.075, excluded_note, transform=ax.transAxes,
+        ha='center', va='top', color='#ffffff', fontsize=9.5, fontstyle='italic'
+    )
 
 ax.grid(False)
 ax.tick_params(colors='#ffffff', which='both', length=0)
